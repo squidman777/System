@@ -14,3 +14,6 @@ Four destinations with Daily Quests as home, system Back handling, saved player 
 Local validation passed on JDK 21 and SDK 36. Four tests per variant (two navigation and two storage), no skips. Lint passed with two Kotlin update notices. Debug assembly passed. Two local signing passes with a disposable key matched the expected certificate. A mismatched certificate was rejected.
 
 See the PR's Android check for the emulator navigation test and its four actual captures. Physical Realme testing remains outstanding. The preview uses a temporary CI identity. Stable signing requires the protected main workflow and owner configuration in SIGNING.md. No live signing credentials verified. No Phase 3 work, policy enforcement, quest assignment or progress simulation. Await explicit approval.
+
+## Accelerated Stage 1
+User superseded individual phase gates with three sequential stages. Player system added with Room v2 automatic migration, per-date transactional completion, 90-day progression, study sessions, health modes and weekly adaptation. Local full build passed 8 tests per variant, lint and assembly. On-device checks deferred to Stage 3.
