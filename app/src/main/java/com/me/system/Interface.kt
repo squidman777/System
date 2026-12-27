@@ -101,10 +101,10 @@ fun SystemApp(prefs: SharedPreferences, storage: String, opened: String?) {
                                             prefs.edit { putBoolean("reduced", it) }
                                         }
                                     }
-                                    Profile(prefs, day, journal)
-                                    SecurityPanel()
                                     Text(storage, color = Muted)
                                     opened?.let { Text(it, color = Muted) }
+                                    SecurityPanel()
+                                    Profile(prefs, day, journal)
                                 }
                             }
                         }
@@ -304,7 +304,9 @@ private fun Quests(d: Day?, dao: Journal, rows: List<Day>, p: SharedPreferences)
     var selected by rememberSaveable(d.date) { mutableIntStateOf(-1) }
     var notice by remember(d.date) { mutableStateOf("") }
     val next = areas.indices.firstOrNull { !d.done(it) }
-    if (d.review.isNotEmpty()) SystemNotice("Weekly evaluation", d.review, p.getLong("seen", -1) != d.date) {
+    var showReview by remember(d.date) { mutableStateOf(d.review.isNotEmpty() && p.getLong("seen", -1) != d.date) }
+    if (d.review.isNotEmpty()) SystemNotice("Weekly evaluation", d.review, showReview) {
+        showReview = false
         p.edit { putLong("seen", d.date) }; notice = "Evaluation saved in History"
     }
     if (notice.isNotEmpty()) SystemNotice("System", notice, true) { notice = "" }

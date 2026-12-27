@@ -21,7 +21,11 @@ class PolicyEvent : BroadcastReceiver() {
         val result = goAsync()
         CoroutineScope(worker).launch {
             try {
-                Guard(context).reconcile(intent.action)
+                val guard = Guard(context)
+                if (intent.action == Intent.ACTION_PACKAGE_REMOVED && !intent.getBooleanExtra(Intent.EXTRA_REPLACING, false)) {
+                    intent.data?.schemeSpecificPart?.let { guard.forget(it) }
+                }
+                guard.reconcile(intent.action)
             } finally { result.finish() }
         }
     }
@@ -71,6 +75,14 @@ class Guard(private val c: Context) {
             name != pm.resolveActivity(Intent(Intent.ACTION_VIEW, "https://example.org".toUri()),
                 android.content.pm.PackageManager.MATCH_DEFAULT_ONLY)?.activityInfo?.packageName
     }.getOrDefault(false)
+
+    internal fun forget(name: String) {
+        if (name !in selected) return
+        store {
+            putStringSet("games", set("games") - name)
+            putStringSet("browsers", set("browsers") - name)
+        }
+    }
 
     private fun authorize(input: CharArray): Boolean {
         val delay = Code.delayMs(p.getInt("fail", 0))
@@ -122,6 +134,8 @@ class Guard(private val c: Context) {
             runCatching { device.setApplicationRestrictions(admin, chrome, Bundle()) } +
             runCatching { check(device.setGlobalPrivateDnsModeOpportunistic(admin) == DevicePolicyManager.PRIVATE_DNS_SET_NO_ERROR) }
         check(results.all { it.isSuccess })
+        check(device.getGlobalPrivateDnsMode(admin) == DevicePolicyManager.PRIVATE_DNS_MODE_OPPORTUNISTIC)
+        check(device.getApplicationRestrictions(admin, chrome).isEmpty)
         store { remove("dnsTouched") }
     }
 
@@ -154,7 +168,7 @@ class Guard(private val c: Context) {
             runCatching { removeFamily() } + runCatching { packages(emptySet()) }
         val ok = results.all { it.isSuccess } && !device.isUninstallBlocked(admin, c.packageName) &&
             (strictFlags + dnsFlags).none { device.getUserRestrictions(admin).getBoolean(it) }
-        if (ok) store { remove("recovering") }
+        if (ok) store { remove("recovering"); remove("boot") }
         return ok
     }
 
@@ -172,7 +186,9 @@ class Guard(private val c: Context) {
                     store { putString("result", "Restrictions removed. Device ownership remains.") }
                 }
                 "drill" -> {
-                    check(consent && !strict && set("affected").isNotEmpty())
+                    check(consent && !strict && set("affected").any {
+                        it in games && device.isPackageSuspended(admin, it)
+                    })
                     check(releaseAll())
                     store { putBoolean("drill", true); putString("result", "Recovery readback passed. Verify manually on the phone.") }
                 }
@@ -224,6 +240,7 @@ class Guard(private val c: Context) {
     suspend fun reconcile(action: String? = null) = withContext(worker) {
         if (!available || !configured) return@withContext
         runCatching {
+            if (action == Intent.ACTION_MY_PACKAGE_REPLACED) store { remove("drill") }
             if (action == Intent.ACTION_DATE_CHANGED || action == Intent.ACTION_TIME_CHANGED || action == Intent.ACTION_TIMEZONE_CHANGED ||
                 action == Intent.ACTION_BOOT_COMPLETED) store { remove("boot") }
             sync()

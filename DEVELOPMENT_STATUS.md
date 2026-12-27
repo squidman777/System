@@ -20,3 +20,10 @@ User superseded individual phase gates with three sequential stages. Player syst
 
 ## Accelerated Stage 2
 Implemented trusted-person verification, protected policy changes, constrained selection, shared elapsed-time window, independent DNS and Chrome policy requests, strict consent and recovery. Initial full build passed 11 tests in each variant, lint and debug assembly. These tests validate logic only. No device provisioning or policy activation occurred. Candidate and debug artifacts exclude enforcement. Development is separately marked testOnly. Device tests and private signing remain release gates.
+
+## Accelerated Stage 3 • RC1
+The earlier interface-only Actions run failed at emulator startup with no captures. Candidate CI uses a pinned emulator runner, a real enabled quest, persistence and XP assertions, and screenshot collection.
+
+Local regression passed on debug, release, development and candidate, each with 11 tests, zero skips and lint showing only two version notices. All four APKs assembled. SQLite executed Room's generated migration with a populated installation table. Date, schema keys, columns and integrity passed. Verified APK alignment, certificate match between local candidate and local debug, non-debuggable candidate manifest and testOnly development manifest. Recovery now checks actual suspended state before the drill and verifies DNS rollback. Uninstall broadcasts remove selections where Android delivers them. See ACCEPTANCE.md for residual risks.
+
+Use the candidate PR checks for the current CI result. No personally signed owner build, Realme hardware, enforced DNS/Chrome, 30-minute enforcement or strict recovery has been validated. A production release is not authorized.
