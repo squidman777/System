@@ -27,3 +27,5 @@ The earlier interface-only Actions run failed at emulator startup with no captur
 Local regression passed on debug, release, development and candidate, each with 11 tests, zero skips and lint showing only two version notices. All four APKs assembled. SQLite executed Room's generated migration with a populated installation table. Date, schema keys, columns and integrity passed. Verified APK alignment, certificate match between local candidate and local debug, non-debuggable candidate manifest and testOnly development manifest. Recovery now checks actual suspended state before the drill and verifies DNS rollback. Uninstall broadcasts remove selections where Android delivers them. See ACCEPTANCE.md for residual risks.
 
 Use the candidate PR checks for the current CI result. No personally signed owner build, Realme hardware, enforced DNS/Chrome, 30-minute enforcement or strict recovery has been validated. A production release is not authorized.
+
+Candidate run 52151337434 passed packaging, JVM tests, lint and migration but the Google APIs emulator timed out before boot. Retrying the same checks with Android 16 AOSP on Ubuntu 24.04 and software rendering.

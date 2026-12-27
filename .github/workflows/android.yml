@@ -8,7 +8,7 @@ permissions:
   contents: read
 jobs:
   validate:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -66,22 +66,11 @@ jobs:
           name: System-RC
           path: app/build/outputs/apk/candidate/app-candidate.apk
           if-no-files-found: error
-      - name: Prepare hardware acceleration
-        run: |
-          sudo chown "$USER" /dev/kvm
-          ./gradlew --stop
-          df -h .
       - name: Android 16 navigation and screenshots
-        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
-        timeout-minutes: 16
-        with:
-          api-level: 36
-          target: google_apis
-          arch: x86_64
-          profile: pixel_6
-          emulator-boot-timeout: 600
-          emulator-options: -no-window -gpu swiftshader -no-snapshot -noaudio -no-boot-anim -camera-back none
-          script: bash scripts/emulator.sh
+        timeout-minutes: 14
+        run: |
+          ./gradlew --stop
+          bash scripts/boot.sh
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
