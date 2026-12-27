@@ -14,3 +14,20 @@ Four destinations with Daily Quests as home, system Back handling, saved player 
 Local validation passed on JDK 21 and SDK 36. Four tests per variant (two navigation and two storage), no skips. Lint passed with two Kotlin update notices. Debug assembly passed. Two local signing passes with a disposable key matched the expected certificate. A mismatched certificate was rejected.
 
 See the PR's Android check for the emulator navigation test and its four actual captures. Physical Realme testing remains outstanding. The preview uses a temporary CI identity. Stable signing requires the protected main workflow and owner configuration in SIGNING.md. No live signing credentials verified. No Phase 3 work, policy enforcement, quest assignment or progress simulation. Await explicit approval.
+
+## Accelerated Stage 1
+User superseded individual phase gates with three sequential stages. Player system added with Room v2 automatic migration, per-date transactional completion, 90-day progression, study sessions, health modes and weekly adaptation. Local full build passed 8 tests per variant, lint and assembly. On-device checks deferred to Stage 3.
+
+## Accelerated Stage 2
+Implemented trusted-person verification, protected policy changes, constrained selection, shared elapsed-time window, independent DNS and Chrome policy requests, strict consent and recovery. Initial full build passed 11 tests in each variant, lint and debug assembly. These tests validate logic only. No device provisioning or policy activation occurred. Candidate and debug artifacts exclude enforcement. Development is separately marked testOnly. Device tests and private signing remain release gates.
+
+## Accelerated Stage 3 • RC1
+The earlier interface-only Actions run failed at emulator startup with no captures. Candidate CI uses a pinned emulator runner, a real enabled quest, persistence and XP assertions, and screenshot collection.
+
+Local regression passed on debug, release, development and candidate, each with 11 tests, zero skips and lint showing only two version notices. All four APKs assembled. SQLite executed Room's generated migration with a populated installation table. Date, schema keys, columns and integrity passed. Verified APK alignment, certificate match between local candidate and local debug, non-debuggable candidate manifest and testOnly development manifest. Recovery now checks actual suspended state before the drill and verifies DNS rollback. Uninstall broadcasts remove selections where Android delivers them. See ACCEPTANCE.md for residual risks.
+
+Use the candidate PR checks for the current CI result. No personally signed owner build, Realme hardware, enforced DNS/Chrome, 30-minute enforcement or strict recovery has been validated. A production release is not authorized.
+
+Candidate run 52151337434 passed packaging, JVM tests, lint and migration but the Google APIs emulator timed out before boot. Retrying the same checks with Android 16 AOSP on Ubuntu 24.04 and software rendering.
+
+Run 52153890820 booted Android 16 but a Quickstep launcher ANR blocked navigation. Candidate code was unchanged. The CI revision reduces emulator load and handles only the launcher dialog, retaining all app assertions.

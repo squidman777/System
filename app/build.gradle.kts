@@ -13,10 +13,21 @@ android {
         applicationId = "com.me.system"
         minSdk = 30
         targetSdk = 36
-        versionCode = 2
-        versionName = "0.2.0"
+        versionCode = 3
+        versionName = "0.9.0-rc1"
     }
-    buildFeatures { compose = true }
+    buildTypes {
+        create("development") {
+            initWith(getByName("release"))
+            matchingFallbacks += "release"
+        }
+        create("candidate") {
+            initWith(getByName("release"))
+            signingConfig = signingConfigs.getByName("debug")
+            matchingFallbacks += "release"
+        }
+    }
+    buildFeatures { compose = true; buildConfig = true }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17

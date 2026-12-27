@@ -23,3 +23,6 @@ openssl dgst -sha256 system-debug.cer | awk '{print $NF}' | gh variable set SYST
 ```
 
 4. Once merged, choose Actions → Android → Run workflow → main. Download **System-debug-stable** after success. Repeat on the next update. Check both summaries show the same fingerprint and install with `adb install -r System-debug.apk`. Verify the saved name and date survive. No stable artifact is produced for PRs.
+
+## Release candidate
+System-RC is non-debuggable but uses a temporary test certificate in CI and the local Android test certificate when built here. It deliberately cannot control a device. The protected workflow above signs only the stable debug channel. For private managed-device trials have the owner generate and securely back up a separate personal signing identity in Android Studio (Build → Generate Signed Bundle / APK → APK). Choose development for a supervised testOnly trial. Use release only after validation. Never put a key or its password in this checkout, a workflow log or a message. The development and release Gradle outputs are intentionally unsigned. Match installed package name, certificate and nondecreasing version code on every update.

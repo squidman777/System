@@ -22,9 +22,10 @@ interface InstallationDao {
     suspend fun read(): Installation
 }
 
-@Database(entities = [Installation::class], version = 1)
+@Database(entities = [Installation::class, Day::class], version = 2, autoMigrations = [androidx.room.AutoMigration(from = 1, to = 2)])
 abstract class SystemDatabase : RoomDatabase() {
     abstract fun installation(): InstallationDao
+    abstract fun journal(): Journal
 }
 
 suspend fun firstOpened(store: InstallationDao, today: LocalDate): LocalDate {
