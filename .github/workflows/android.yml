@@ -59,6 +59,27 @@ jobs:
           echo "Release tests — ${{ steps.release.outcome }}" >> "$GITHUB_STEP_SUMMARY"
           echo "Lint — ${{ steps.lint.outcome }}" >> "$GITHUB_STEP_SUMMARY"
           echo "Debug APK — ${{ steps.apk.outcome }}" >> "$GITHUB_STEP_SUMMARY"
+      - name: Android 16 navigation and screenshots
+        timeout-minutes: 12
+        run: |
+          set -euo pipefail
+          export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH"
+          sudo setfacl -m "u:$USER:rw" /dev/kvm || sudo chown "$USER" /dev/kvm
+          image="system-images;android-36;google_apis;x86_64"
+          sdkmanager "emulator" "platform-tools" "$image"
+          echo no | avdmanager create avd -n system36 -k "$image" -d pixel_6
+          emulator -avd system36 -no-window -no-audio -no-snapshot -gpu swiftshader_indirect -no-boot-anim > "$RUNNER_TEMP/emulator.log" 2>&1 &
+          trap 'adb emu kill || true' EXIT
+          timeout 300 bash -c 'until adb shell getprop sys.boot_completed 2>/dev/null | grep -q 1; do sleep 3; done' || { tail -60 "$RUNNER_TEMP/emulator.log"; exit 1; }
+          adb shell input keyevent 82
+          adb install app/build/outputs/apk/debug/app-debug.apk
+          python3 scripts/navigation.py 2> "$RUNNER_TEMP/test-error" || { tail -c 800 "$RUNNER_TEMP/test-error" | sed "s/^/::error::/"; exit 1; }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: Android-16-screenshots
+          path: screens/*.png
+          if-no-files-found: error
 
   sign:
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
