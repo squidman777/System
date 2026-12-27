@@ -1,0 +1,10 @@
+<resources>
+    <style name="AppTheme" parent="android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@android:color/black</item>
+    </style>
+    <string name="app_name">System</string>
+    <string name="loading">Opening local storage…</string>
+    <string name="ready">Local storage ready</string>
+    <string name="failed">Storage unavailable. Close System and try again.</string>
+    <string name="started">First opened · %1$s</string>
+</resources>

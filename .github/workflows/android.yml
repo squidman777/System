@@ -1,0 +1,58 @@
+name: Android
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Install Android SDK packages
+        run: sdkmanager "platforms;android-36" "build-tools;35.0.0"
+      - name: Debug unit tests
+        id: debug
+        run: ./gradlew testDebugUnitTest
+      - name: Release unit tests
+        id: release
+        if: "!cancelled()"
+        run: ./gradlew testReleaseUnitTest
+      - name: Android lint
+        id: lint
+        if: "!cancelled()"
+        run: ./gradlew lint
+      - name: Assemble debug
+        id: apk
+        if: "!cancelled()"
+        run: ./gradlew assembleDebug
+      - uses: actions/upload-artifact@v4
+        if: "!cancelled() && steps.apk.outcome == 'success'"
+        with:
+          name: System-debug
+          path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: validation-reports
+          path: |
+            app/build/reports/
+            app/build/test-results/
+      - name: Report outcomes
+        if: always()
+        run: |
+          echo "Debug tests — ${{ steps.debug.outcome }}" >> "$GITHUB_STEP_SUMMARY"
+          echo "Release tests — ${{ steps.release.outcome }}" >> "$GITHUB_STEP_SUMMARY"
+          echo "Lint — ${{ steps.lint.outcome }}" >> "$GITHUB_STEP_SUMMARY"
+          echo "Debug APK — ${{ steps.apk.outcome }}" >> "$GITHUB_STEP_SUMMARY"
