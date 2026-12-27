@@ -27,6 +27,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent {
+            LaunchedEffect(Unit) { Guard(this@MainActivity).reconcile() }
             var status by remember { mutableIntStateOf(R.string.loading) }
             var date by remember { mutableStateOf<LocalDate?>(null) }
             LaunchedEffect(Unit) {

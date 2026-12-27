@@ -17,3 +17,6 @@ See the PR's Android check for the emulator navigation test and its four actual 
 
 ## Accelerated Stage 1
 User superseded individual phase gates with three sequential stages. Player system added with Room v2 automatic migration, per-date transactional completion, 90-day progression, study sessions, health modes and weekly adaptation. Local full build passed 8 tests per variant, lint and assembly. On-device checks deferred to Stage 3.
+
+## Accelerated Stage 2
+Implemented trusted-person verification, protected policy changes, constrained selection, shared elapsed-time window, independent DNS and Chrome policy requests, strict consent and recovery. Initial full build passed 11 tests in each variant, lint and debug assembly. These tests validate logic only. No device provisioning or policy activation occurred. Candidate and debug artifacts exclude enforcement. Development is separately marked testOnly. Device tests and private signing remain release gates.

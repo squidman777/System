@@ -102,6 +102,7 @@ fun SystemApp(prefs: SharedPreferences, storage: String, opened: String?) {
                                         }
                                     }
                                     Profile(prefs, day, journal)
+                                    SecurityPanel()
                                     Text(storage, color = Muted)
                                     opened?.let { Text(it, color = Muted) }
                                 }

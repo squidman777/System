@@ -16,7 +16,18 @@ android {
         versionCode = 3
         versionName = "0.9.0-rc1"
     }
-    buildFeatures { compose = true }
+    buildTypes {
+        create("development") {
+            initWith(getByName("release"))
+            matchingFallbacks += "release"
+        }
+        create("candidate") {
+            initWith(getByName("release"))
+            signingConfig = signingConfigs.getByName("debug")
+            matchingFallbacks += "release"
+        }
+    }
+    buildFeatures { compose = true; buildConfig = true }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
