@@ -9,10 +9,13 @@ image='system-images;android-36;default;x86_64'
 sdkmanager "emulator" "platform-tools" "$image"
 emulator -accel-check
 echo no | avdmanager create avd -n rc36 -k "$image" -d pixel_6
+if [[ -f "$ANDROID_AVD_HOME/rc36.avd/config.ini" ]]; then
+    sed -i -E 's/^hw.lcd.width *=.*/hw.lcd.width=720/;s/^hw.lcd.height *=.*/hw.lcd.height=1600/;s/^hw.lcd.density *=.*/hw.lcd.density=280/' "$(find "$ANDROID_AVD_HOME" -name config.ini -print -quit)"
+fi
 log="$RUNNER_TEMP/boot.log"
 adb start-server
 emulator -avd rc36 -no-window -noaudio -no-boot-anim -no-snapshot -gpu software \
-    -feature -Vulkan -camera-back none -camera-front none -cores 2 -memory 2048 -verbose >"$log" 2>&1 &
+    -feature -Vulkan -camera-back none -camera-front none -cores 2 -memory 3072 -verbose >"$log" 2>&1 &
 pid=$!
 trap 'adb emu kill || true' EXIT
 for i in {1..100}; do

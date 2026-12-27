@@ -23,10 +23,20 @@ def adb(*args):
 def find(label, checkable=False):
     global last_label
     last_label = label
-    for attempt in range(5):
+    for attempt in range(9):
         time.sleep(1)
-        adb("shell", "uiautomator", "dump", "/sdcard/system-ui.xml")
+        dumped = adb("shell", "uiautomator", "dump", "/sdcard/system-ui.xml")
+        if b"ERROR" in dumped and attempt < 8:
+            continue
         tree = ElementTree.fromstring(adb("exec-out", "cat", "/sdcard/system-ui.xml"))
+        if any(n.get("text", "").startswith("Quickstep isn") for n in tree.iter("node")):
+            # AOSP launcher ANR on resource-constrained CI. Never dismiss an app failure.
+            print("::warning::Quickstep launcher ANR in emulator")
+            close = next(n for n in tree.iter("node") if n.get("text") == "Close app")
+            press(close)
+            time.sleep(2)
+            adb("shell", "am", "start", "-W", "-n", "com.me.system/.MainActivity")
+            continue
         parents = {child: parent for parent in tree.iter() for child in parent}
         for node in tree.iter("node"):
             if label in node.get("text", "").splitlines():
@@ -40,7 +50,11 @@ def find(label, checkable=False):
 
 
 def tap(label):
-    left, top, right, bottom = map(int, re.findall(r"\d+", find(label).get("bounds")))
+    press(find(label))
+
+
+def press(node):
+    left, top, right, bottom = map(int, re.findall(r"\d+", node.get("bounds")))
     adb("shell", "input", "tap", (left + right) // 2, (top + bottom) // 2)
 
 

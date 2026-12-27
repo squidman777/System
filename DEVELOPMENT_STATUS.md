@@ -29,3 +29,5 @@ Local regression passed on debug, release, development and candidate, each with 
 Use the candidate PR checks for the current CI result. No personally signed owner build, Realme hardware, enforced DNS/Chrome, 30-minute enforcement or strict recovery has been validated. A production release is not authorized.
 
 Candidate run 52151337434 passed packaging, JVM tests, lint and migration but the Google APIs emulator timed out before boot. Retrying the same checks with Android 16 AOSP on Ubuntu 24.04 and software rendering.
+
+Run 52153890820 booted Android 16 but a Quickstep launcher ANR blocked navigation. Candidate code was unchanged. The CI revision reduces emulator load and handles only the launcher dialog, retaining all app assertions.
