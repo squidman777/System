@@ -3,6 +3,7 @@ plugins {
     id("org.jetbrains.kotlin.android") version "2.2.21"
     id("org.jetbrains.kotlin.plugin.compose") version "2.2.21"
     id("com.google.devtools.ksp") version "2.2.21-2.0.4"
+    id("androidx.room") version "2.7.2"
 }
 
 android {
@@ -22,7 +23,7 @@ android {
     }
 }
 kotlin { compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) } }
-ksp { arg("room.schemaLocation", file("schemas").absolutePath) }
+room { schemaDirectory("$projectDir/schemas") }
 
 dependencies {
     implementation("androidx.activity:activity-compose:1.10.1")
