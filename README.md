@@ -1,37 +1,38 @@
-# System
+# System • interface preview
 
-Phase 1 is a private Android 11–16 test shell. It saves only the first-open calendar date in a local Room database. This is not the start of the 90-day journey. No accounts, setup code, admin activation or network connection are needed.
+Private, offline Android 11+ app. There are four tabs. No Device Owner, DNS, VPN, accessibility service, notification permission or setup code is required. Progress is intentionally unavailable. No quests are assigned.
 
-## Try it on the phone
+## Install safely
 
-1. Sign in to GitHub. Open the successful Android run for the PR and download **System-debug** under Artifacts. Extract the ZIP and find **app-debug.apk**.
-2. Tap the APK in Files. If prompted, temporarily allow this file manager to install unknown apps. Install, then turn that permission off again. Leave Play Protect on.
-3. Open System. Expect a black screen with System, “Local storage ready” and today's date. If “Storage unavailable” appears or loading never finishes, the check failed.
-4. Close the app, open it again, then repeat after a reboot or on another day. The original date should stay. No admin, DNS, VPN or accessibility prompts should appear. Report the phone model, Android version and exact error if a check fails.
-5. Remove it through normal Android app settings when finished. Uninstalling deletes its local data.
+1. Read [signing and update instructions](SIGNING.md) before replacing a previous build. This preview may have a different key. If you need existing data, do not uninstall. Use a separate test device instead.
+2. Sign into GitHub. In the PR's successful Android run, download **System-debug-preview** under Artifacts. Extract the ZIP and open **app-debug.apk** on your phone.
+3. If prompted, temporarily allow that file manager to install apps. Install System and turn that permission back off. Leave Play Protect on.
+
+## Check the interface
+
+- Open System. Daily Quests shows five unassigned areas in one window. Begin Quest is disabled.
+- Tap Status. Name, title, rank, level, XP, journey day and six attributes have no earned values. Press Back to return to Daily Quests.
+- Tap History. Expect an empty timeline. Back returns to Daily Quests. Back again leaves the app.
+- Open Settings. Enter a player name, choose brighter accents and reduce motion. Check that Status shows the name and tab fades stop. Future protections are plain text.
+- Scroll down in Settings. Check “Local storage ready” and the first-open date. Fully close System and reopen it. Check the name, toggles and date again. Rotate the phone and try larger Android text. The screens should scroll without losing the selected tab.
+- No notifications or simulated events are generated. The reusable notice window is reserved for real future events.
 
 ## Optional USB check
 
-Install Android SDK Platform Tools on a computer. Enable developer options by tapping the phone's build number seven times, then turn on USB debugging. Connect your own computer, unlock the phone and approve its USB prompt. In the folder containing the extracted APK run these one at a time.
+Install Android SDK Platform Tools on a computer. Enable developer options by tapping Build number seven times. Enable USB debugging, connect to your own computer and approve the prompt. Run from the extracted folder.
 
 ```sh
 adb devices
 adb install -r app-debug.apk
 adb shell am start -W -n com.me.system/.MainActivity
+adb shell input keyevent BACK
 adb shell am force-stop com.me.system
 adb shell am start -W -n com.me.system/.MainActivity
 ```
 
-The first command should show “device”. The next installs or updates a matching build. The last three open, fully stop and reopen System. Check the date on screen. Turn USB debugging off afterward. Never run device-owner or reset commands for this phase.
+These list connected devices, install or update a compatible build, launch, press Back, fully stop and reopen. Turn USB debugging off afterward. Never use device-owner or reset commands here.
 
-## Building and updates
+## Build
 
-Use Android Studio with JDK 21, Android SDK Platform 36 and Build Tools 35.0.0. From the project root run:
-
-```sh
-./gradlew testDebugUnitTest testReleaseUnitTest lint assembleDebug
-```
-
-On Windows use gradlew.bat. The APK is in app/build/outputs/apk/debug/. Unit tests use a fake DAO. They cannot verify Android database I/O. Run the phone check above too.
-
-Keep the same private signing key and package for updates. Local debug builds reuse the computer's debug keystore. CI runners can generate different debug keys, so consider CI APKs disposable. If Android reports a signature conflict, stop and use a build signed by the original key to preserve data. Never commit keys or passwords. Before long-term use, establish a separately backed-up private release key and increase versionCode on updates.
+With JDK 21, Android SDK Platform 36 and Build Tools 35.0.0 run
+`./gradlew testDebugUnitTest testReleaseUnitTest lint assembleDebug` from the project root (gradlew.bat on Windows). Find the APK in app/build/outputs/apk/debug/. JVM storage tests use a fake DAO. Run scripts/navigation.py with Python 3 only against a clean test emulator with the preview installed and adb on PATH. It changes emulator preferences and saves screenshots.
