@@ -31,6 +31,14 @@ class OwnerProbe : Instrumentation() {
         }
     }
 
+    private fun awaitState(condition: () -> Boolean) {
+        repeat(100) {
+            if (condition()) return
+            Thread.sleep(100)
+        }
+        check(condition())
+    }
+
     private suspend fun standard(result: Bundle) {
         val c = targetContext
         check(c.packageName == "com.me.system.probe")
@@ -61,12 +69,49 @@ class OwnerProbe : Instrumentation() {
             }
             result.putString("vpnResult", "UDP v4/v6 $answers " + FilterVpn.status(c))
             check(answers.all { it == "example.org answered" })
+            val component = ComponentName(c, Admin::class.java)
+            val device = c.getSystemService(DevicePolicyManager::class.java)
+            val notifications = c.getSystemService(android.app.NotificationManager::class.java)
+            fun enableAdmin() {
+                shell("dpm set-active-admin --user 0 com.me.system.probe/com.me.system.Admin")
+                awaitState { guard.adminActive && c.getSharedPreferences("guard",0).getBoolean("adminExpected",false) }
+            }
+            enableAdmin()
+            check(!guard.owner)
+            check(Admin().onDisableRequested(c,android.content.Intent()).isNotBlank())
+            check(guard.request(UUID.randomUUID().toString().toCharArray(),"removeAdmin").contains("failed"))
+            check(guard.adminActive)
+            Thread.sleep(1300)
+            check(guard.request(code.toCharArray(),"removeAdmin").startsWith("Device Administrator removed"))
+            check(!guard.adminActive && !guard.adminInterrupted && FilterVpn.running())
+            enableAdmin()
+            // Android removal outside System's authorized path, equivalent to final Settings removal.
+            device.removeActiveAdmin(component)
+            awaitState { guard.adminInterrupted && notifications.activeNotifications.any { it.id == 51 } }
+            check(FilterVpn.running())
+            enableAdmin()
+            check(guard.request(UUID.randomUUID().toString().toCharArray(),"disconnect").contains("failed"))
+            check(guard.local && FilterVpn.running())
+            Thread.sleep(1300)
+            check(guard.request(code.toCharArray(),"disconnect").startsWith("Filtering VPN stopped"))
+            check(!guard.local && !FilterVpn.running() && guard.adminActive)
+            check(guard.request(code.toCharArray(),"reconnect").startsWith("Reconnect requested"))
+            awaitState { FilterVpn.running() && FilterVpn.status(c).startsWith("VPN connected") }
+            shell("appops set com.me.system.probe ACTIVATE_VPN ignore")
+            check(android.net.VpnService.prepare(c) != null)
+            awaitState { guard.vpnInterrupted && !FilterVpn.running() && notifications.activeNotifications.any { it.id == 52 } }
+            check(guard.request(code.toCharArray(),"reconnect").startsWith("Grant Android"))
+            shell("appops set com.me.system.probe ACTIVATE_VPN allow")
+            check(android.net.VpnService.prepare(c) == null)
+            check(guard.request(code.toCharArray(),"reconnect").startsWith("Reconnect requested"))
+            awaitState { FilterVpn.running() && !guard.vpnInterrupted }
             check(guard.request("incorrect-input".toCharArray(),"recover").contains("failed"))
             check(guard.local)
             Thread.sleep(1300)
         } finally {
             check(guard.request(code.toCharArray(),"recover").startsWith("Restrictions removed"))
-            check(!guard.local)
+            awaitState { !guard.local && !FilterVpn.running() && !guard.adminActive }
+            result.putString("tamperResult","Legacy removal, alerts, VPN revoke, reconnect, incorrect code and recovery passed")
         }
     }
 

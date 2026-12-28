@@ -20,6 +20,7 @@ if ! grep -q 'ownerResult=PASS' <<< "$standard"; then
   exit 1
 fi
 echo "::notice::$(grep 'vpnResult=' <<< "$standard")"
+echo "::notice::$(grep 'tamperResult=' <<< "$standard")"
 adb shell pm clear com.me.system.probe | grep -q Success
 adb shell appops set com.me.system.probe ACTIVATE_VPN default
 adb shell dpm set-device-owner --user 0 "$component"

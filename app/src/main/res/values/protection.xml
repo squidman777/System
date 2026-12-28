@@ -1,4 +1,5 @@
 <resources>
     <string name="watch_name">System · selected app limits</string>
     <string name="watch_description">Only checks foreground app identity for chosen limits. Returns Home on a blocked launch. No screen content, messages or gestures are read. Disable here to revoke access.</string>
+    <string name="admin_description">Adds an Android deactivation step before uninstall. Settings can still remove this administrator. No screen lock or wipe powers requested.</string>
 </resources>
