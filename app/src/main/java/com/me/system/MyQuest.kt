@@ -12,7 +12,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.edit
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 
@@ -55,8 +54,6 @@ private fun Item(title: String, detail: String, button: String, enabled: Boolean
 fun MyQuestScreen(d: Day, dao: Journal, p: SharedPreferences, status: String) {
     val scope = rememberCoroutineScope()
     var changed by remember { mutableIntStateOf(0) }
-    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(Unit) { while (true) { delay(1000); now = System.currentTimeMillis() } }
     changed.let { }
     val key = "q${d.date}_"
     // Overload level is fixed for the day: one step per two completed workouts.
@@ -68,10 +65,9 @@ fun MyQuestScreen(d: Day, dao: Journal, p: SharedPreferences, status: String) {
         Exercise("push", "Push-ups", 3, 5 + level, "reps"), Exercise("squat", "Squats", 3, 10 + level, "reps"),
         Exercise("plank", "Plank", 3, 30 + 5 * level, "sec"), Exercise("pull", "Pull-ups", 3, 3 + level, "reps"),
         Exercise("rope", "Skipping rope", 5, 100 + 5 * level, "skips"))
-    val homework = p.getInt(key + "hwMin", 30)
     val study = listOf(Block("phy", "Physics", 60), Block("che", "Chemistry", 60), Block("mat", "Maths", 60))
     val meditate = Block("med", "Meditation", 10)
-    val work = Block("hw", "Homework", homework)
+    val work = Block("hw", "Homework", 0)
     fun sets(x: Exercise) = p.getInt(key + x.id, 0)
     fun finished(b: Block) = p.getBoolean(key + b.id, false)
     val trained = exercises.all { sets(it) >= it.sets }
@@ -87,21 +83,11 @@ fun MyQuestScreen(d: Day, dao: Journal, p: SharedPreferences, status: String) {
             p.edit { putBoolean(key + "counted", true); putInt("workouts", p.getInt("workouts", 0) + 1) }
         if (bits != 0 && LocalDate.now().toEpochDay() == d.date) scope.launch { dao.mine(d.date, bits, train) }
     }
-    val running = p.getString("timer", "").orEmpty()
-    @Composable fun timed(b: Block) {
-        val id = key + b.id
-        val left = b.minutes * 60L - (now - p.getLong("timerStart", now)) / 1000
-        when {
-            finished(b) -> Item(b.name, "${b.minutes} min", "Done", false) {}
-            running != id -> Item(b.name, "${b.minutes} min", "Start", !running.startsWith(key)) {
-                p.edit { putString("timer", id); putLong("timerStart", System.currentTimeMillis()) }; changed++
-            }
-            left > 0 -> Item(b.name, "${left / 60} min ${left % 60} s left", "Cancel", true) {
-                p.edit { remove("timer") }; changed++
-            }
-            else -> Item(b.name, "Time complete", "Finish", true) {
-                p.edit { remove("timer"); putBoolean(id, true) }; save()
-            }
+    @Composable fun tick(b: Block) {
+        val done = finished(b)
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(if (b.minutes > 0) "${b.name} · ${b.minutes} min" else b.name, Modifier.weight(1f))
+            Checkbox(done, { p.edit { putBoolean(key + b.id, true) }; save() }, enabled = !done)
         }
     }
     Text("DAY ${d.number} / 90  •  ${d.xp} XP", color = MaterialTheme.colorScheme.primary)
@@ -115,15 +101,7 @@ fun MyQuestScreen(d: Day, dao: Journal, p: SharedPreferences, status: String) {
         }
         Text("Tap once after each full set. Stop if anything hurts.", color = Color.Gray, fontSize = 12.sp)
     } else Panel("REST FROM WORKOUT", true) { Text("No workout today.") }
-    Panel("STUDY", studied) { study.forEach { timed(it) } }
-    Panel("MEDITATION", finished(meditate)) { timed(meditate) }
-    Panel("HOMEWORK", finished(work)) {
-        if (!finished(work) && running != key + "hw") Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Today: $homework min", Modifier.weight(1f))
-            for (step in listOf(-15, 15)) TextButton({
-                p.edit { putInt(key + "hwMin", (homework + step).coerceIn(15, 240)) }; changed++
-            }) { Text(if (step < 0) "−15" else "+15") }
-        }
-        timed(work)
-    }
+    Panel("STUDY", studied) { study.forEach { tick(it) } }
+    Panel("MEDITATION", finished(meditate)) { tick(meditate) }
+    Panel("HOMEWORK", finished(work)) { tick(work) }
 }
