@@ -29,7 +29,6 @@ fun SecurityPanel(section: String) {
     var busy by remember { mutableStateOf(false) }
     var managed by remember { mutableStateOf(g.managedMode) }
     var vpn by remember { mutableStateOf(g.local || !managed) }
-    var pin by remember { mutableStateOf(g.pinned) }
     var dns by remember { mutableStateOf(g.family || !g.managedMode) }
     var host by remember { mutableStateOf(g.provider) }
     var permanent by remember { mutableStateOf(g.permanent) }
@@ -73,20 +72,19 @@ fun SecurityPanel(section: String) {
                 if (!g.available) Text("Managed requires a privately signed APK on an eligible phone. Check the MAX guide before enrollment. Do not reset your phone.")
                 Text("Standard needs no reset. Android can stop or uninstall System, disconnect VPN or revoke access. Managed requires a personally signed owner installation. Recover first to leave Managed.")
                 Action({ managed = false; vpn = true },enabled = !g.managedMode) { Text("Standard") }
-                Action({ managed = true; dns = true; vpn = g.local; pin = g.pinned },enabled = g.available) { Text("Managed") }
+                Action({ managed = true; dns = true; vpn = g.local },enabled = g.available) { Text("Managed") }
                 Text(if (managed) "Managed selected" else "Standard selected")
             }
             2 -> SecurityPanel("code")
             3 -> {
                 Text("DNS only. CleanBrowsing receives domain queries over TLS. No HTTPS inspection. Encrypted browser DNS and direct addresses may bypass filtering. Use Automatic Private DNS in Standard. Only one VPN can run.")
                 if (managed) Text("Managed DNS and VPN settings locks required. Check Chrome policy separately.")
-                toggle("DNS-only VPN · restart when permitted",vpn) { vpn = it }
-                if (vpn) {
+                toggle(if (managed) "Authorize always-on DNS VPN without lockdown" else "DNS-only VPN · restart when permitted",vpn) { vpn = it }
+                if (vpn && !managed) {
                     Action({
                         val intent = VpnService.prepare(c)
                         if (intent == null) result = "VPN permission granted" else permission.launch(intent)
                     }) { Text("Grant Android VPN permission") }
-                    if (managed) toggle("Always-on VPN without lockdown",pin) { pin = it }
                 }
                 Text(host)
                 Action({host = if (host == FAMILY) ADULT else FAMILY}) { Text("Switch Family (recommended) / Adult") }
@@ -112,6 +110,7 @@ fun SecurityPanel(section: String) {
                 settings("Usage access",Settings.ACTION_USAGE_ACCESS_SETTINGS)
                 if (managed && android.os.Build.VERSION.SDK_INT >= 31) settings("Alarms & reminders",Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM)
                 Text("Filter · ${if (vpn || managed && dns) host else "off"}\nAlways · ${permanent.map { catalog[it] }}\nDaily · ${daily.map { catalog[it] }}")
+                if (managed) Text("Always-on VPN · " + if (vpn) "System, no lockdown" else "Off · managed Private DNS only")
                 toggle("I authorize these nonessential selections and current school and exam commitments. I understand connectivity can be affected.",consent) { consent = it }
                 ask("Apply " + if (managed) "Managed" else "Standard", if (managed) "apply" else "standard",consent)
             }
@@ -166,7 +165,7 @@ fun SecurityPanel(section: String) {
                     scope.launch {
                         try {
                             result = if (key == "setup") g.setup(replacement)
-                            else g.request(input,key,permanent + daily,managed || dns,true,host,daily,vpn,pin && vpn && managed,replacement)
+                            else g.request(input,key,permanent + daily,managed || dns,true,host,daily,vpn,vpn && managed,replacement)
                         } finally { input.fill(' '); replacement.fill(' '); busy = false; operation = ""; consent = false; strictConsent = false }
                     }
                 },enabled = !busy && (operation == "setup" || code.isNotEmpty()) &&

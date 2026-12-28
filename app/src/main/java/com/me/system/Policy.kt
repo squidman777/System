@@ -411,7 +411,10 @@ class Guard(private val c: Context) {
                             check(previous == null || previous == c.packageName && pinned)
                         }
                         check(!always || managed && vpn)
-                        check(!vpn || android.net.VpnService.prepare(c) == null)
+                        // DISALLOW_CONFIG_VPN revokes ordinary VPN grants. DPM grants the
+                        // managed always-on provider its own authorization.
+                        if (managed) check(vpn == always)
+                        else check(!vpn || android.net.VpnService.prepare(c) == null)
                         check(host == FAMILY || host == ADULT)
                         check(consent && !p.getBoolean("recovering", false))
                         check(all.all { installed(it) } && all.containsAll(timed))
@@ -441,10 +444,10 @@ class Guard(private val c: Context) {
                             putStringSet("browsers", all - timed)
                         }
                         changingDns = false
-                        FilterVpn.ensure(c,true)
+                        if (managed && !always) pin(false)
                         updateMeter()
                         sync()
-                        if (managed && !always) pin(false)
+                        FilterVpn.ensure(c,true)
                         if ((gamesManaged || !managed && selected.isNotEmpty()) && (!AppWatch.connected || !c.hasUsage()))
                             return@withContext "Settings saved. Enable Accessibility and Usage access, then verify."
                     }
@@ -493,7 +496,7 @@ class Guard(private val c: Context) {
                 !chromeMatches()) applyFamily(provider)
         }.isSuccess
         val vpnOk = !pinned || runCatching {
-            if (!pinnedCorrectly()) pin(true)
+            if (!pinnedCorrectly() || android.net.VpnService.prepare(c) != null) pin(true)
         }.isSuccess
         check(packagesOk && strictOk && dnsOk && vpnOk && audit().isEmpty())
         store { putString("result", if (selected.any { !eligible(it) }) "Review excluded or missing apps."
@@ -507,11 +510,11 @@ class Guard(private val c: Context) {
                 c.alert("New install. Review app selections in Protection center.",49)
             if (action == Intent.ACTION_MY_PACKAGE_REPLACED) store { remove("drill"); remove("testedOn") }
             if (p.getBoolean("recovering",false)) { check(releaseAll()); return@runCatching }
-            val vpn = runCatching { if (local) FilterVpn.ensure(c) }
             val usage = runCatching { updateMeter() }
             if (usage.isFailure) store { remove("earned") }
             sync()
-            check(vpn.isSuccess && usage.isSuccess)
+            if (local) FilterVpn.ensure(c)
+            check(usage.isSuccess)
 
         }.onFailure { c.alert("Policy check failed. Open Protection center."); store { putString("result", "Policy check failed. Verify or recover.") } }
     }

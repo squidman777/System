@@ -21,7 +21,7 @@ if ! grep -q 'ownerResult=PASS' <<< "$standard"; then
 fi
 echo "::notice::$(grep 'vpnResult=' <<< "$standard")"
 adb shell pm clear com.me.system.probe | grep -q Success
-adb shell appops set com.me.system.probe ACTIVATE_VPN allow
+adb shell appops set com.me.system.probe ACTIVATE_VPN default
 adb shell dpm set-device-owner --user 0 "$component"
 trap 'adb shell dpm remove-active-admin --user 0 "$component"' EXIT
 output=$(adb shell am instrument -w com.me.system.probe.test/com.me.system.OwnerProbe)

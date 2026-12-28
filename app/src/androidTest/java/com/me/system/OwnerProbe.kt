@@ -135,6 +135,9 @@ class OwnerProbe : Instrumentation() {
                 check(!guard.request(code.toCharArray(),"apply",dns=true,consent=true,vpn=true,always=true).contains("incomplete"))
                 check(dpm.getAlwaysOnVpnPackage(admin) == c.packageName)
                 check(!dpm.isAlwaysOnVpnLockdownEnabled(admin))
+                check(android.net.VpnService.prepare(c) == null)
+                repeat(50) { if (!FilterVpn.running()) Thread.sleep(100) }
+                check(FilterVpn.running())
                 check(guard.request(UUID.randomUUID().toString().toCharArray(),"recover").contains("failed"))
                 check(guard.family && locks.all { dpm.getUserRestrictions(admin).getBoolean(it) })
                 try {
