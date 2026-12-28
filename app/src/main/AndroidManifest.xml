@@ -2,6 +2,8 @@
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- Android validates the configured DNS-over-TLS endpoint from the DPC process. -->
+    <uses-permission android:name="android.permission.INTERNET" />
     <queries>
         <package android:name="com.reddit.frontpage"/>
         <package android:name="com.twitter.android"/>

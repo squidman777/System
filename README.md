@@ -1,10 +1,11 @@
-# System · RC2
+# System · RC3
 
+For protected DNS, permanent signing and authorized Device Owner setup read [RC3.md](RC3.md) first. Never provision Trial or a temporary CI APK.
 ## Keep your RC1 data
 
 **Leave RC1 installed.** If you downloaded RC1 from a pull request, the runner used a temporary signing key. Its matching private key is unavailable here. Android requires it for an in-place update. No APK can read another installation's private Room database. Clearing storage, uninstalling or resetting the phone can permanently erase data.
 
-1. Download **System-RC2-side-by-side** from GitHub Actions, extract the ZIP, and open **app-trial.apk**. The app is named **System Trial**. Allow installation from Files only temporarily and leave Play Protect on.
+1. Download **System-RC3-side-by-side** from GitHub Actions, extract the ZIP, and open **app-trial.apk**. The app is named **System Trial**. Allow installation from Files only temporarily and leave Play Protect on.
 2. Trial has independent, initially empty storage. It cannot administer your device. Use it to check the interface and see the current network's Private DNS status. No reset is needed.
 3. For your normal long-term installation, follow [signing](SIGNING.md). **System-RC** retains com.me.system. Use it to update only when the certificate matches. Its database migration preserves existing rows, first-open date, identity and preferences. A new CI key cannot replace a prior CI installation.
 

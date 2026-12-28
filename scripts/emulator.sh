@@ -10,3 +10,4 @@ sleep 45
 adb shell input keyevent 82
 adb install app/build/outputs/apk/candidate/app-candidate.apk
 python3 scripts/navigation.py
+bash scripts/owner-probe.sh

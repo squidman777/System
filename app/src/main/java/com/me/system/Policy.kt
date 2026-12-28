@@ -22,9 +22,6 @@ class PolicyEvent : BroadcastReceiver() {
         CoroutineScope(worker).launch {
             try {
                 val guard = Guard(context)
-                if (intent.action == Intent.ACTION_PACKAGE_REMOVED && !intent.getBooleanExtra(Intent.EXTRA_REPLACING, false)) {
-                    intent.data?.schemeSpecificPart?.let { guard.forget(it) }
-                }
                 guard.reconcile(intent.action)
             } finally { result.finish() }
         }
@@ -59,7 +56,8 @@ class Guard(private val c: Context) {
     val configured get() = p.contains("hash")
     val available get() = owner && !debug && BuildConfig.BUILD_TYPE != "trial"
     val message get() = p.getString("result", "").orEmpty()
-    val drill get() = p.getBoolean("drill", false)
+    private val drillVersion get() = "${Build.FINGERPRINT}/${BuildConfig.VERSION_CODE}"
+    val drill get() = p.getString("testedOn", null) == drillVersion && !p.getBoolean("recovering", false)
     val selected get() = set("games") + set("browsers")
     val family get() = p.getBoolean("family", false)
     val strict get() = p.getBoolean("strict", false)
@@ -76,18 +74,28 @@ class Guard(private val c: Context) {
                 android.content.pm.PackageManager.MATCH_DEFAULT_ONLY)?.activityInfo?.packageName
     }.getOrDefault(false)
 
-    internal fun forget(name: String) {
-        if (name !in selected) return
-        store {
-            putStringSet("games", set("games") - name)
-            putStringSet("browsers", set("browsers") - name)
-        }
+    // Retain selections across reinstall, but never transfer them to an unrelated signer.
+    private fun signer(name: String): String {
+        val info = c.packageManager.getPackageInfo(name, android.content.pm.PackageManager.GET_SIGNING_CERTIFICATES)
+        val certificates = requireNotNull(info.signingInfo).apkContentsSigners
+        return certificates.map {
+            java.security.MessageDigest.getInstance("SHA-256").digest(it.toByteArray()).encoded()
+        }.sorted().joinToString(",")
+    }
+
+    private fun eligible(name: String): Boolean {
+        if (!installed(name)) return false
+        val expected = p.getString("signer.$name", null)
+        // Legacy RC2 restrictions may continue only for the same currently suspended install.
+        if (expected == null) return runCatching {
+            name in set("affected") && device.isPackageSuspended(admin, name)
+        }.getOrDefault(false)
+        return runCatching { signer(name) == expected }.getOrDefault(false)
     }
 
     private fun authorize(input: CharArray): Boolean {
-        val delay = Code.delayMs(p.getInt("fail", 0))
-        val left = if (boot == p.getInt("attemptBoot", -1)) delay - (now - p.getLong("attempt", 0))
-            else (p.getLong("until", 0) - System.currentTimeMillis()).coerceAtMost(delay)
+        val left = cooldownRemaining(p.getInt("fail", 0), boot == p.getInt("attemptBoot", -1),
+            now, p.getLong("attempt", 0), System.currentTimeMillis(), p.getLong("until", 0))
         if (left > 0) return false
         fun bytes(key: String) = Base64.decode(p.getString(key, ""), Base64.NO_WRAP)
         if (Code.matches(input, bytes("salt"), bytes("hash"))) {
@@ -104,7 +112,7 @@ class Guard(private val c: Context) {
 
     suspend fun setup(input: CharArray): String = withContext(worker) {
         try {
-            if (configured || input.size !in 10..128) return@withContext "Use 10–128 characters for initial setup."
+            if (configured || input.size !in 10..128 || input.all { it.isWhitespace() }) return@withContext "Use 10–128 characters for initial setup."
             val salt = Code.salt()
             val digest = Code.derive(input, salt)
             store { putString("salt", salt.encoded()); putString("hash", digest.encoded()) }
@@ -112,36 +120,91 @@ class Guard(private val c: Context) {
         } finally { input.fill(' ') }
     }
 
+    private fun dnsMatches(host: String) =
+        device.getGlobalPrivateDnsMode(admin) == DevicePolicyManager.PRIVATE_DNS_MODE_PROVIDER_HOSTNAME &&
+            device.getGlobalPrivateDnsHost(admin) == host
+
+    private fun chromeInstalled() = try {
+        c.packageManager.getApplicationInfo(chrome, 0)
+        true
+    } catch (_: android.content.pm.PackageManager.NameNotFoundException) { false }
+
+    private fun chromeMatches(): Boolean {
+        if (!chromeInstalled()) return true
+        val policies = device.getApplicationRestrictions(admin, chrome)
+        return policies.getBoolean("ForceGoogleSafeSearch") && policies.getInt("ForceYouTubeRestrict") == 2 &&
+            policies.getInt("IncognitoModeAvailability") == 1
+    }
+
     private fun applyFamily(host: String) {
+        require(host == FAMILY || host == ADULT)
         if (!p.getBoolean("dnsTouched", false)) {
-            check(device.getGlobalPrivateDnsMode(admin) == DevicePolicyManager.PRIVATE_DNS_MODE_OPPORTUNISTIC)
-            check(device.getApplicationRestrictions(admin, chrome).isEmpty)
+            val mode = device.getGlobalPrivateDnsMode(admin)
+            val old = if (mode == DevicePolicyManager.PRIVATE_DNS_MODE_PROVIDER_HOSTNAME)
+                device.getGlobalPrivateDnsHost(admin) else null
+            check(canAdoptDns(mode == DevicePolicyManager.PRIVATE_DNS_MODE_OPPORTUNISTIC, old)) {
+                "Choose Automatic or CleanBrowsing in Private DNS first."
+            }
+            if (chromeInstalled()) check(device.getApplicationRestrictions(admin, chrome).isEmpty)
             store { putBoolean("dnsTouched", true) }
         }
-        check(device.setGlobalPrivateDnsModeSpecifiedHost(admin, host) == DevicePolicyManager.PRIVATE_DNS_SET_NO_ERROR)
-        check(device.getGlobalPrivateDnsHost(admin) == host)
-        device.setApplicationRestrictions(admin, chrome, Bundle().apply {
-            putBoolean("ForceGoogleSafeSearch", true)
-            putInt("ForceYouTubeRestrict", 2)
-            putInt("IncognitoModeAvailability", 1)
-        })
+        if (!dnsMatches(host)) {
+            check(device.setGlobalPrivateDnsModeSpecifiedHost(admin, host) == DevicePolicyManager.PRIVATE_DNS_SET_NO_ERROR)
+        }
+        check(dnsMatches(host))
         dnsFlags.forEach { device.addUserRestriction(admin, it) }
+        check(dnsFlags.all { device.getUserRestrictions(admin).getBoolean(it) })
+        if (!chromeMatches()) {
+            store { putBoolean("chromeTouched", true) }
+            device.setApplicationRestrictions(admin, chrome, Bundle().apply {
+                putBoolean("ForceGoogleSafeSearch", true)
+                putInt("ForceYouTubeRestrict", 2)
+                putInt("IncognitoModeAvailability", 1)
+            })
+            check(chromeMatches())
+        }
     }
 
     private fun removeFamily() {
         if (!p.getBoolean("dnsTouched", false)) return
         val results = dnsFlags.map { runCatching { device.clearUserRestriction(admin, it) } } +
-            runCatching { device.setApplicationRestrictions(admin, chrome, Bundle()) } +
-            runCatching { check(device.setGlobalPrivateDnsModeOpportunistic(admin) == DevicePolicyManager.PRIVATE_DNS_SET_NO_ERROR) }
+            runCatching {
+                if (p.getBoolean("chromeTouched", false) && chromeInstalled()) {
+                    device.setApplicationRestrictions(admin, chrome, Bundle())
+                    check(device.getApplicationRestrictions(admin, chrome).isEmpty)
+                }
+            } + runCatching {
+                check(device.setGlobalPrivateDnsModeOpportunistic(admin) == DevicePolicyManager.PRIVATE_DNS_SET_NO_ERROR)
+            }
         check(results.all { it.isSuccess })
         check(device.getGlobalPrivateDnsMode(admin) == DevicePolicyManager.PRIVATE_DNS_MODE_OPPORTUNISTIC)
-        check(device.getApplicationRestrictions(admin, chrome).isEmpty)
-        store { remove("dnsTouched") }
+        check(dnsFlags.none { device.getUserRestrictions(admin).getBoolean(it) })
+        store { remove("dnsTouched"); remove("chromeTouched") }
+    }
+
+    private fun audit(): List<String> {
+        val flags = if (owner) device.getUserRestrictions(admin) else Bundle()
+        val missing = set("browsers").filter {
+            !owner || !eligible(it) || !device.isPackageSuspended(admin, it)
+        }
+        return OwnerSnapshot(owner, !family || (owner && dnsMatches(provider)),
+            flags.getBoolean(UserManager.DISALLOW_CONFIG_PRIVATE_DNS),
+            flags.getBoolean(UserManager.DISALLOW_CONFIG_VPN),
+            !family || (owner && chromeMatches()), !strict || (owner && device.isUninstallBlocked(admin, c.packageName)),
+            strictFlags.filterNot { flags.getBoolean(it) }, missing)
+            .failures(family, strict, p.getBoolean("recovering", false))
+    }
+
+    private fun enforceStrict() {
+        device.setUninstallBlocked(admin, c.packageName, true)
+        strictFlags.forEach { device.addUserRestriction(admin, it) }
+        check(strictFlags.all { device.getUserRestrictions(admin).getBoolean(it) })
+        check(device.isUninstallBlocked(admin, c.packageName))
     }
 
     private fun packages(wanted: Set<String>) {
         val previous = set("affected")
-        val active = wanted.filter { installed(it) }.toSet()
+        val active = wanted.filter { eligible(it) }.toSet()
         store { putStringSet("affected", previous + active) }
         val failures = mutableSetOf<String>()
         for (name in previous + active) {
@@ -159,8 +222,9 @@ class Guard(private val c: Context) {
 
     private fun releaseAll(): Boolean {
         store {
+            selected.forEach { remove("signer.$it") }
             remove("approved"); remove("games"); remove("browsers"); remove("strict"); remove("family")
-            putBoolean("recovering", true); remove("drill")
+            putBoolean("recovering", true); remove("drill"); remove("testedOn")
         }
         alarm.cancel(event)
         val results = strictFlags.map { runCatching { device.clearUserRestriction(admin, it) } } +
@@ -175,6 +239,7 @@ class Guard(private val c: Context) {
     suspend fun request(input: CharArray, action: String, choices: Set<String> = emptySet(),
                         dns: Boolean = false, consent: Boolean = false, host: String = FAMILY): String = withContext(worker) {
         var authorized = false
+        var activatingStrict = false
         var changingDns = false
         val priorFilter = family
         val oldProvider = provider
@@ -200,26 +265,25 @@ class Guard(private val c: Context) {
                     store { putString("result", "Restrictions removed. Device ownership remains.") }
                 }
                 "drill" -> {
-                    check(consent && !strict && set("affected").any {
-                        it in games && device.isPackageSuspended(admin, it)
-                    })
+                    check(consent && !strict && audit().isEmpty())
+                    check(family || set("affected").any { device.isPackageSuspended(admin, it) })
                     check(releaseAll())
-                    store { putBoolean("drill", true); putString("result", "Recovery readback passed. Verify manually on the phone.") }
+                    store { putString("testedOn", drillVersion); putString("result", "Recovery readback passed. Verify manually on the phone.") }
                 }
                 "strict" -> {
-                    check(consent && drill && BuildConfig.BUILD_TYPE != "candidate" &&
-                        !Build.FINGERPRINT.contains("generic") && !Build.MODEL.contains("sdk", true))
+                    check(strictEligible(consent, drill, BuildConfig.BUILD_TYPE,
+                        !Build.FINGERPRINT.contains("generic") && !Build.MODEL.contains("sdk", true)))
+                    check(!strict && audit().isEmpty())
+                    activatingStrict = true
+                    enforceStrict()
                     store { putBoolean("strict", true) }
-                    device.setUninstallBlocked(admin, c.packageName, true)
-                    strictFlags.forEach { device.addUserRestriction(admin, it) }
-                    check(strictFlags.all { device.getUserRestrictions(admin).getBoolean(it) })
-                    check(device.isUninstallBlocked(admin, c.packageName))
                     store { putString("result", "Strict policies read back. Test recovery now.") }
                 }
                 "apply" -> {
                     check(consent && !p.getBoolean("recovering", false))
                     check(choices.all { it in games || it in sources } && choices.all { installed(it) })
                     check(choices.none { it in games } || exact)
+                    val identities = choices.associateWith { signer(it) }
                     val currentPlan = c.getSharedPreferences("appearance", Context.MODE_PRIVATE).plan()
                     if (dns) {
                         check(host == FAMILY || host == ADULT)
@@ -230,6 +294,8 @@ class Guard(private val c: Context) {
                         removeFamily()
                     }
                     store {
+                        (selected - choices).forEach { remove("signer.$it") }
+                        identities.forEach { (name, identity) -> putString("signer.$name", identity) }
                         putBoolean("school", currentPlan.school)
                         putInt("exam", currentPlan.exam)
                         putLong("examDate", currentPlan.examDate)
@@ -250,10 +316,10 @@ class Guard(private val c: Context) {
             if (action == "apply" && changingDns) runCatching {
                 if (priorFilter) applyFamily(oldProvider) else removeFamily()
             }
-            if (action == "strict" && strict) runCatching {
-                strictFlags.forEach { device.clearUserRestriction(admin, it) }
-                device.setUninstallBlocked(admin, c.packageName, false)
-                store { remove("strict") }
+            if (activatingStrict) {
+                strictFlags.forEach { runCatching { device.clearUserRestriction(admin, it) } }
+                runCatching { device.setUninstallBlocked(admin, c.packageName, false) }
+                store { remove("strict"); remove("testedOn") }
             }
             "Action incomplete. Refresh readback. Check alarms, DNS and app eligibility or use authorized recovery."
         } finally { input.fill(' ') }
@@ -264,17 +330,29 @@ class Guard(private val c: Context) {
         if (p.getBoolean("recovering", false)) { check(releaseAll()); return }
         val midnight = LocalDate.now().plusDays(1).atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
         val left = minOf(remaining, (midnight - System.currentTimeMillis()).coerceAtLeast(0))
-        if (left > 0 && exact) alarm.setExactAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP,
-            minOf(allowance.start + WINDOW, now + left), event)
-        packages(targets(set("games"), set("browsers"), left > 0 && exact))
-        store { putString("result", if (selected.any { !installed(it) }) "Review excluded or missing apps."
+        val open = left > 0 && exact && runCatching {
+            alarm.setExactAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP,
+                minOf(allowance.start + WINDOW, now + left), event)
+        }.isSuccess
+        // Always attempt independent controls, even if a different subsystem failed.
+        val packagesOk = runCatching { packages(targets(set("games"), set("browsers"), open)) }.isSuccess
+        val strictOk = !strict || runCatching {
+            if (strictFlags.any { !device.getUserRestrictions(admin).getBoolean(it) } ||
+                !device.isUninstallBlocked(admin, c.packageName)) enforceStrict()
+        }.isSuccess
+        val dnsOk = !family || runCatching {
+            if (!dnsMatches(provider) || dnsFlags.any { !device.getUserRestrictions(admin).getBoolean(it) } ||
+                !chromeMatches()) applyFamily(provider)
+        }.isSuccess
+        check(packagesOk && strictOk && dnsOk && audit().isEmpty())
+        store { putString("result", if (selected.any { !eligible(it) }) "Review excluded or missing apps."
             else "Suspension readback checked. Verify browser and DNS on device.") }
     }
 
     suspend fun reconcile(action: String? = null) = withContext(worker) {
         if (!available || !configured) return@withContext
         runCatching {
-            if (action == Intent.ACTION_MY_PACKAGE_REPLACED) store { remove("drill") }
+            if (action == Intent.ACTION_MY_PACKAGE_REPLACED) store { remove("drill"); remove("testedOn") }
             if (action == Intent.ACTION_DATE_CHANGED || action == Intent.ACTION_TIME_CHANGED || action == Intent.ACTION_TIMEZONE_CHANGED ||
                 action == Intent.ACTION_BOOT_COMPLETED) store { remove("boot") }
             sync()
@@ -326,7 +404,7 @@ class Guard(private val c: Context) {
             if (!owner) return "Requires Device Owner"
             val names = (selected + set("affected")).intersect(apps.keys)
             return names.joinToString { name ->
-                val status = runCatching { if (device.isPackageSuspended(admin, name)) "suspended" else "available" }
+                val status = runCatching { if (!eligible(name)) "review required" else if (device.isPackageSuspended(admin, name)) "suspended" else "available" }
                     .getOrDefault("unverified")
                 "${apps[name]} · $status"
             }.ifEmpty { "None selected" }
@@ -337,6 +415,16 @@ class Guard(private val c: Context) {
                 running && dns in listOf(FAMILY, ADULT) -> "Resolver observed · filtering unverified"
                 else -> "CleanBrowsing not detected"
             },
+            "Policy integrity" to runCatching {
+                val problems = audit()
+                when {
+                    problems.isNotEmpty() -> "Check · " + problems.joinToString()
+                    !available -> "Owner enforcement unavailable"
+                    !family && !strict && selected.isEmpty() -> "No policy selected"
+                    family && (!running || dns != provider) -> "Network resolver unverified · check connection"
+                    else -> "Policy readback matches · verify actual blocking"
+                }
+            }.getOrDefault("Readback failed · refresh or recover"),
             "Private DNS" to when {
                 link == null -> "Unverified"
                 !running -> "Not in use on this network"
@@ -352,6 +440,10 @@ class Guard(private val c: Context) {
             "Games" to suspended(games),
             "DNS settings lock" to flag(ownerFlags?.getBoolean(UserManager.DISALLOW_CONFIG_PRIVATE_DNS)),
             "VPN settings lock" to flag(ownerFlags?.getBoolean(UserManager.DISALLOW_CONFIG_VPN)),
+            "App control restriction" to flag(ownerFlags?.getBoolean(UserManager.DISALLOW_APPS_CONTROL)),
+            "Safe boot restriction" to flag(ownerFlags?.getBoolean(UserManager.DISALLOW_SAFE_BOOT)),
+            "Settings reset restriction" to flag(ownerFlags?.getBoolean(UserManager.DISALLOW_FACTORY_RESET)),
+            "Date and time restriction" to flag(ownerFlags?.getBoolean(UserManager.DISALLOW_CONFIG_DATE_TIME)),
             "Uninstall policy" to flag(runCatching { device.isUninstallBlocked(admin, c.packageName) }.getOrNull()),
             "Strict mode" to if (!strict && ownerFlags != null && strictFlags.any { ownerFlags.getBoolean(it) }) "Partial · check recovery" else if (!strict) "Off" else flag(ownerFlags?.let { b -> strictFlags.all { b.getBoolean(it) } })
         )
