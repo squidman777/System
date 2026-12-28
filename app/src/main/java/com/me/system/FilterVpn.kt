@@ -1,0 +1,175 @@
+package com.me.system
+
+import android.app.*
+import android.content.*
+import android.net.*
+import android.os.ParcelFileDescriptor
+import java.io.*
+import java.net.*
+import java.util.concurrent.*
+import javax.net.ssl.*
+
+private fun Context.notice(body: String, persistent: Boolean): Notification {
+    val channel = if (persistent) "resolver" else "protection"
+    getSystemService(NotificationManager::class.java).createNotificationChannel(
+        NotificationChannel(channel, channel, if (persistent) NotificationManager.IMPORTANCE_LOW else NotificationManager.IMPORTANCE_HIGH))
+    return Notification.Builder(this, channel).setSmallIcon(R.drawable.ic_system)
+        .setContentTitle("System  /  Absolute Lock").setContentText(body)
+        .setStyle(Notification.BigTextStyle().bigText(body)).setOnlyAlertOnce(true)
+        .setOngoing(persistent).setAutoCancel(!persistent)
+        .setContentIntent(PendingIntent.getActivity(this,0,Intent(this,MainActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP),PendingIntent.FLAG_IMMUTABLE)).build()
+}
+
+@Suppress("MissingPermission")
+fun Context.alert(body: String, id: Int = 45) {
+    val manager = getSystemService(NotificationManager::class.java)
+    if (manager.areNotificationsEnabled()) runCatching { manager.notify(id, notice(body,false)) }
+}
+
+class FilterVpn : VpnService() {
+    companion object {
+        @Volatile private var current: FilterVpn? = null
+        fun status(c: Context): String {
+            val g = Guard(c)
+            if (!g.local) return "Inactive"
+            if (prepare(c) != null) return "Permission required"
+            val service = current ?: return "Degraded · reconnect VPN"
+            val cm = c.getSystemService(ConnectivityManager::class.java)
+            val link = cm.getLinkProperties(cm.activeNetwork)
+            if (link?.privateDnsServerName != null && link.privateDnsServerName != g.provider)
+                return "Degraded · conflicting Private DNS"
+            if (link?.dnsServers?.none { it.hostAddress == DnsWire.V4 } != false ||
+                cm.getNetworkCapabilities(cm.activeNetwork)?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) != true)
+                return "Unverified · check VPN route"
+            return service.health
+        }
+        fun ensure(c: Context, verify: Boolean = false) {
+            val g = Guard(c)
+            val intent = Intent(c,FilterVpn::class.java)
+            if (!g.local) { c.stopService(intent); return }
+            if (prepare(c) != null) { c.alert("Restore VPN permission in Protection center."); return }
+            if (verify || current == null || current?.host != g.provider)
+                runCatching { c.startForegroundService(intent) }.onFailure { c.alert("Open System to reconnect filtering.") }
+        }
+    }
+    private val cm by lazy { getSystemService(ConnectivityManager::class.java) }
+    private val pool = ThreadPoolExecutor(5,5,10,TimeUnit.SECONDS,ArrayBlockingQueue(64),ThreadPoolExecutor.DiscardPolicy())
+    @Volatile private var host = ""
+    @Volatile private var health = "Unverified · checking resolver"
+    @Volatile private var path: Network? = null
+    @Volatile private var tun: ParcelFileDescriptor? = null
+    private val callback = object : ConnectivityManager.NetworkCallback() {
+        override fun onAvailable(network: Network) = refresh()
+        override fun onLost(network: Network) = refresh()
+        override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) = refresh()
+    }
+    @Synchronized private fun refresh(force: Boolean = false) {
+        if (current !== this) return
+        @Suppress("DEPRECATION")
+        val net = cm.allNetworks.mapNotNull { n ->
+            val caps = cm.getNetworkCapabilities(n) ?: return@mapNotNull null
+            if (!caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN) ||
+                !caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)) return@mapNotNull null
+            n to ((if (caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)) 2 else 0) +
+                if (caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) 1 else 0)
+        }.maxByOrNull { it.second }?.first
+        if (!force && path == net) return
+        path = net
+        health = "Unverified · checking connection"
+        if (net == null) { failed(); return }
+        setUnderlyingNetworks(arrayOf(net))
+        pool.execute { resolve(DnsWire.probe) }
+    }
+    private fun failed() {
+        if (!health.startsWith("Degraded")) alert("Resolver unavailable. Check network and TCP port 853.",46)
+        health = "Degraded · resolver unavailable"
+    }
+    private fun resolve(q: ByteArray): ByteArray? {
+        val net = path ?: return null
+        val provider = host
+        val v4 = cm.getLinkProperties(net)?.linkAddresses?.any { it.address is Inet4Address } == true
+        for (ip in DnsWire.endpoints(provider).sortedBy { (':' in it) == v4 }) {
+            if (net != path || provider != host || current !== this) break
+            try {
+                val reply = Socket().use { raw ->
+                    check(protect(raw))
+                    net.bindSocket(raw)
+                    raw.soTimeout = 3500
+                    raw.connect(InetSocketAddress(InetAddress.getByName(ip),853),2200)
+                    val factory = SSLSocketFactory.getDefault() as SSLSocketFactory
+                    (factory.createSocket(raw,provider,853,true) as SSLSocket).use { tls ->
+                        tls.sslParameters = tls.sslParameters.apply {
+                            endpointIdentificationAlgorithm = "HTTPS"
+                            serverNames = listOf(SNIHostName(provider))
+                        }
+                        tls.startHandshake()
+                        DataOutputStream(tls.outputStream).apply { writeShort(q.size); write(q); flush() }
+                        val input = DataInputStream(tls.inputStream)
+                        val size = input.readUnsignedShort()
+                        require(size in 12..4040)
+                        ByteArray(size).also { input.readFully(it) }
+                    }
+                }
+                if (net != path || provider != host || current !== this) break
+                if (DnsWire.valid(q,reply) && reply[3].toInt() and 15 != 2) {
+                    health = "VPN connected · encrypted resolver answered · filtering unverified"
+                    getSystemService(NotificationManager::class.java).cancel(46)
+                    return reply
+                }
+            } catch (_: Exception) { /* Try only addresses of this same provider. */ }
+        }
+        if (net == path && provider == host && current === this) failed()
+        return null
+    }
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        val guard = Guard(this)
+        if (!guard.local || prepare(this) != null) { stopSelf(); return START_NOT_STICKY }
+        startForeground(41,notice("DNS-only VPN · tap to check protection",true))
+        host = guard.provider
+        try {
+            if (tun == null) {
+                val fd = requireNotNull(Builder().setSession("System DNS").setMtu(4096).setBlocking(true)
+                    .addAddress("10.111.222.1",32).addAddress("fd77:5a11::1",128)
+                    .addDnsServer(DnsWire.V4).addRoute(DnsWire.V4,32)
+                    .addDnsServer(DnsWire.V6).addRoute(DnsWire.V6,128).establish())
+                tun = fd
+                current = this
+                cm.registerNetworkCallback(NetworkRequest.Builder().addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                    .addCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN).build(),callback)
+                kotlin.concurrent.thread { readPackets(fd) }
+            }
+            refresh(true)
+        } catch (_: Exception) { alert("VPN setup failed. Recheck permission and other VPNs."); stopSelf() }
+        return START_STICKY
+    }
+    private fun readPackets(fd: ParcelFileDescriptor) {
+        val input = FileInputStream(fd.fileDescriptor)
+        val output = FileOutputStream(fd.fileDescriptor)
+        val buffer = ByteArray(4096)
+        runCatching {
+            while (tun === fd) {
+                val n = input.read(buffer)
+                if (n < 0) break
+                val packet = buffer.copyOf(n)
+                val q = DnsWire.query(packet) ?: continue
+                pool.execute {
+                    val response = DnsWire.response(packet,resolve(q))
+                    if (tun === fd) synchronized(output) { runCatching { output.write(response) } }
+                }
+            }
+        }
+        if (tun === fd) { alert("DNS tunnel disconnected. Open System."); stopSelf() }
+    }
+    override fun onRevoke() { alert("VPN permission revoked. Restore it in System."); super.onRevoke() }
+    override fun onDestroy() {
+        if (current === this) current = null
+        path = null
+        val old = tun
+        tun = null
+        runCatching { old?.close() }
+        runCatching { cm.unregisterNetworkCallback(callback) }
+        pool.shutdownNow()
+        super.onDestroy()
+    }
+}

@@ -61,12 +61,60 @@ class Guard(private val c: Context) {
     val selected get() = set("games") + set("browsers")
     val family get() = p.getBoolean("family", false)
     val strict get() = p.getBoolean("strict", false)
-    val remaining get() = allowance.remaining(today, now, boot)
+    val local get() = p.getBoolean("local",false)
+    val managedMode get() = p.getBoolean("managed",family || strict || selected.isNotEmpty() || set("affected").isNotEmpty() || p.contains("dnsTouched"))
+    val permanent get() = set("browsers")
+    val daily get() = set("games")
+    val pinned get() = p.getBoolean("pinned",false)
+    private val meter get() = Meter(p.getLong("meterDay",-1),p.getLong("used",0))
+    private val trusted get(): Long {
+        val wall = if (Build.VERSION.SDK_INT >= 33) runCatching { SystemClock.currentNetworkTimeClock().millis() }.getOrNull() else null
+        val instant = wall ?: if (p.getInt("anchorBoot",-2) == boot)
+            p.getLong("anchorWall",0) + now - p.getLong("anchorTime",0) else return -1
+        return Instant.ofEpochMilli(instant).atZone(ZoneId.of(p.getString("zone",null) ?: ZoneId.systemDefault().id)).toLocalDate().toEpochDay()
+    }
+    private fun anchor() {
+        if (p.contains("zone")) return
+        store {
+            putString("zone",ZoneId.systemDefault().id)
+            putLong("anchorWall",System.currentTimeMillis()); putLong("anchorTime",now); putInt("anchorBoot",boot)
+            if (allowance.day >= today) {
+                putLong("meterDay",allowance.day); putLong("used",WINDOW-allowance.remaining(today,now,boot))
+            }
+        }
+    }
+    val remaining get() = if (meter.day == today && today == trusted && p.getLong("earned",-1) == today)
+        meter.charge(p.getLong("pending",0)).left else 0L
+    internal fun reserve(ms: Long) = synchronized(Meter::class.java) {
+        store { putLong("pending",ms.coerceIn(0,10000)) }
+    }
+    internal fun finishSlice(ms: Long) = synchronized(Meter::class.java) {
+        if (p.contains("pending")) store {
+            putLong("used",meter.charge(if (ms < 0) p.getLong("pending",0) else ms).used)
+            remove("pending")
+        }
+    }
+    private suspend fun updateMeter() {
+        if (!gamesManaged) return
+        anchor()
+        val date = trusted
+        val rows = c.db().journal().all()
+        val earned = rows.firstOrNull { it.date == today }?.mayUnlock(minimum(rows),approved) == true ||
+            (rows.isNotEmpty() && today - rows.last().date >= 90)
+        synchronized(Meter::class.java) {
+            val next = meter.advance(today,date)
+            store {
+                if (meter.day != next.day) { putLong("meterDay",next.day); putLong("used",0); remove("pending") }
+                putLong("earned",if (earned && today == date) today else -1)
+            }
+        }
+    }
     fun installed(name: String) = runCatching {
         val pm = c.packageManager
         val info = pm.getApplicationInfo(name, 0)
-        info.flags and (ApplicationInfo.FLAG_SYSTEM or ApplicationInfo.FLAG_UPDATED_SYSTEM_APP) == 0 &&
-            pm.getInstallSourceInfo(name).installingPackageName == "com.android.vending" &&
+        name in catalog && ((name == "com.google.android.youtube" && info.flags and ApplicationInfo.FLAG_SYSTEM != 0) ||
+            (info.flags and (ApplicationInfo.FLAG_SYSTEM or ApplicationInfo.FLAG_UPDATED_SYSTEM_APP) == 0 &&
+            pm.getInstallSourceInfo(name).installingPackageName == "com.android.vending")) &&
             (name !in games || info.category == ApplicationInfo.CATEGORY_GAME) &&
             name != android.provider.Telephony.Sms.getDefaultSmsPackage(c) &&
             name != c.getSystemService(android.telecom.TelecomManager::class.java)?.defaultDialerPackage &&
@@ -83,7 +131,7 @@ class Guard(private val c: Context) {
         }.sorted().joinToString(",")
     }
 
-    private fun eligible(name: String): Boolean {
+    internal fun eligible(name: String): Boolean {
         if (!installed(name)) return false
         val expected = p.getString("signer.$name", null)
         // Legacy RC2 restrictions may continue only for the same currently suspended install.
@@ -99,7 +147,10 @@ class Guard(private val c: Context) {
         if (left > 0) return false
         fun bytes(key: String) = Base64.decode(p.getString(key, ""), Base64.NO_WRAP)
         if (Code.matches(input, bytes("salt"), bytes("hash"))) {
-            store { putInt("fail", 0); remove("until") }
+            store {
+                putInt("fail", 0)
+                remove("until")
+            }
             return true
         }
         val count = (p.getInt("fail", 0) + 1).coerceAtMost(12)
@@ -133,7 +184,7 @@ class Guard(private val c: Context) {
         if (!chromeInstalled()) return true
         val policies = device.getApplicationRestrictions(admin, chrome)
         return policies.getBoolean("ForceGoogleSafeSearch") && policies.getInt("ForceYouTubeRestrict") == 2 &&
-            policies.getInt("IncognitoModeAvailability") == 1
+            policies.getInt("IncognitoModeAvailability") == 1 && policies.getString("DnsOverHttpsMode") == "off"
     }
 
     private fun applyFamily(host: String) {
@@ -160,6 +211,7 @@ class Guard(private val c: Context) {
                 putBoolean("ForceGoogleSafeSearch", true)
                 putInt("ForceYouTubeRestrict", 2)
                 putInt("IncognitoModeAvailability", 1)
+                putString("DnsOverHttpsMode","off")
             })
             check(chromeMatches())
         }
@@ -184,7 +236,7 @@ class Guard(private val c: Context) {
 
     private fun audit(): List<String> {
         val flags = if (owner) device.getUserRestrictions(admin) else Bundle()
-        val missing = set("browsers").filter {
+        val missing = restrictions(permanent,daily,remaining > 0 && exact && AppWatch.connected && c.hasUsage()).filter {
             !owner || !eligible(it) || !device.isPackageSuspended(admin, it)
         }
         return OwnerSnapshot(owner, !family || (owner && dnsMatches(provider)),
@@ -221,121 +273,170 @@ class Guard(private val c: Context) {
     }
 
     private fun releaseAll(): Boolean {
+        val managed = managedMode || available
+        store { remove("local"); remove("earned") }
+        FilterVpn.ensure(c)
         store {
             selected.forEach { remove("signer.$it") }
             remove("approved"); remove("games"); remove("browsers"); remove("strict"); remove("family")
             putBoolean("recovering", true); remove("drill"); remove("testedOn")
         }
         alarm.cancel(event)
+        if (!managed) {
+            store { remove("recovering") }
+            return true
+        }
+        if (!available) return false
         val results = strictFlags.map { runCatching { device.clearUserRestriction(admin, it) } } +
             runCatching { device.setUninstallBlocked(admin, c.packageName, false) } +
-            runCatching { removeFamily() } + runCatching { packages(emptySet()) }
+            runCatching { removeFamily() } + runCatching { packages(emptySet()) } +
+            runCatching { pin(false) }
         val ok = results.all { it.isSuccess } && !device.isUninstallBlocked(admin, c.packageName) &&
             (strictFlags + dnsFlags).none { device.getUserRestrictions(admin).getBoolean(it) }
-        if (ok) store { remove("recovering"); remove("boot") }
+        if (ok) store { remove("recovering"); remove("boot"); putBoolean("managed",false) }
         return ok
     }
 
+    private fun pin(on: Boolean) {
+        val old = device.getAlwaysOnVpnPackage(admin)
+        if (on) check(old == null || old == c.packageName)
+        if (on || old == c.packageName) {
+            device.setAlwaysOnVpnPackage(admin,if (on) c.packageName else null,false)
+            check(device.getAlwaysOnVpnPackage(admin) == if (on) c.packageName else null)
+        }
+        store { putBoolean("pinned",on) }
+    }
+
     suspend fun request(input: CharArray, action: String, choices: Set<String> = emptySet(),
-                        dns: Boolean = false, consent: Boolean = false, host: String = FAMILY): String = withContext(worker) {
-        var authorized = false
-        var activatingStrict = false
-        var changingDns = false
-        val priorFilter = family
-        val oldProvider = provider
-        try {
-            if (!configured || !authorize(input)) return@withContext "Authorization failed or cooling down. Retry later (up to 15 min)."
-            if (action == "check") return@withContext "Code verified"
-            if (!available) {
-                return@withContext "Requires a non-debug Device Owner installation."
-            }
-            if (action == "approve") {
-                // Approve the completed reduced plan for this date only.
-                val day = c.db().journal().get(today)
-                if (day == null || !day.daytimeDone()) {
-                    return@withContext "Finish today’s available daytime objectives first."
+                        dns: Boolean = false, consent: Boolean = false, host: String = FAMILY,
+                        limited: Set<String> = choices.intersect(games.keys), vpn: Boolean = false,
+                        always: Boolean = false, replacement: CharArray = charArrayOf()): String {
+        val started = now
+        val all = choices.toSet()
+        val timed = limited.toSet()
+        return withContext(worker) {
+            var authorized = false
+            var activatingStrict = false
+            var changingDns = false
+            val priorFilter = family
+            val oldProvider = provider
+            try {
+                if (!configured || !fresh(started,now) || !authorize(input) || !fresh(started,now)) return@withContext "Authorization failed or cooling down. Retry later (up to 15 min)."
+                if (action == "check") return@withContext "Code verified"
+                if (action == "rotate") {
+                    require(replacement.size in 10..128 && replacement.any { !it.isWhitespace() })
+                    val salt = Code.salt()
+                    val hash = Code.derive(replacement,salt)
+                    check(fresh(started,now))
+                    store { putString("salt",salt.encoded()); putString("hash",hash.encoded()) }
+                    return@withContext "Code changed"
                 }
-                store { putLong("approved", today) }
-                return@withContext "Reduced commitments authorized for today only."
-            }
-            authorized = true
-            when (action) {
-                "recover" -> {
-                    check(releaseAll())
-                    store { putString("result", "Restrictions removed. Device ownership remains.") }
+                if (action !in listOf("standard","recover","approve") && !available) {
+                    return@withContext "Requires a non-debug Device Owner installation."
                 }
-                "drill" -> {
-                    check(consent && !strict && audit().isEmpty())
-                    check(family || set("affected").any { device.isPackageSuspended(admin, it) })
-                    check(releaseAll())
-                    store { putString("testedOn", drillVersion); putString("result", "Recovery readback passed. Verify manually on the phone.") }
+                if (action == "approve") {
+                    // Approve the completed reduced plan for this date only.
+                    val day = c.db().journal().get(today)
+                    if (day == null || !day.daytimeDone()) {
+                        return@withContext "Finish today’s available daytime objectives first."
+                    }
+                    store { putLong("approved", today) }; reconcile()
+                    return@withContext "Reduced commitments authorized for today only."
                 }
-                "strict" -> {
-                    check(strictEligible(consent, drill, BuildConfig.BUILD_TYPE,
-                        !Build.FINGERPRINT.contains("generic") && !Build.MODEL.contains("sdk", true)))
-                    check(!strict && audit().isEmpty())
-                    activatingStrict = true
-                    enforceStrict()
-                    store { putBoolean("strict", true) }
-                    store { putString("result", "Strict policies read back. Test recovery now.") }
-                }
-                "apply" -> {
-                    check(consent && !p.getBoolean("recovering", false))
-                    check(choices.all { it in games || it in sources } && choices.all { installed(it) })
-                    check(choices.none { it in games } || exact)
-                    val identities = choices.associateWith { signer(it) }
-                    val currentPlan = c.getSharedPreferences("appearance", Context.MODE_PRIVATE).plan()
-                    if (dns) {
+                authorized = true
+                when (action) {
+                    "recover" -> {
+                        check(releaseAll())
+                        store { putString("result", "Restrictions removed. Verify VPN and apps. Ownership unchanged.") }
+                    }
+                    "drill" -> {
+                        check(consent && !strict && audit().isEmpty())
+                        check(family || set("affected").any { device.isPackageSuspended(admin, it) })
+                        check(releaseAll())
+                        store { putString("testedOn", drillVersion); putString("result", "Recovery readback passed. Verify manually on the phone.") }
+                    }
+                    "strict" -> {
+                        check(strictEligible(consent, drill, BuildConfig.BUILD_TYPE,
+                            !Build.FINGERPRINT.contains("generic") && !Build.MODEL.contains("sdk", true)))
+                        check(managedMode && family && !strict && audit().isEmpty())
+                        activatingStrict = true
+                        enforceStrict()
+                        store { putBoolean("strict", true) }
+                        store { putString("result", "Strict policies read back. Test recovery now.") }
+                    }
+                    "standard", "apply" -> {
+                        val managed = action == "apply"
+                        check(managed || !managedMode)
+                        check(!always || managed && vpn)
+                        check(!vpn || android.net.VpnService.prepare(c) == null)
                         check(host == FAMILY || host == ADULT)
-                        changingDns = true
-                        applyFamily(host)
-                    } else if (p.getBoolean("dnsTouched", false)) {
-                        changingDns = true
-                        removeFamily()
+                        check(consent && !p.getBoolean("recovering", false))
+                        check(all.all { installed(it) } && all.containsAll(timed))
+                        val identities = all.associateWith { signer(it) }
+                        val currentPlan = c.getSharedPreferences("appearance", Context.MODE_PRIVATE).plan()
+                        if (managed && dns) {
+                            check(host == FAMILY || host == ADULT)
+                            changingDns = true
+                            applyFamily(host)
+                        } else if (managed && p.getBoolean("dnsTouched", false)) {
+                            changingDns = true
+                            removeFamily()
+                        }
+                        store {
+                            (selected - all).forEach { remove("signer.$it") }
+                            identities.forEach { (name, identity) -> putString("signer.$name", identity) }
+                            putBoolean("school", currentPlan.school)
+                            putInt("exam", currentPlan.exam)
+                            putLong("examDate", currentPlan.examDate)
+                            putBoolean("family", managed && dns)
+                            putBoolean("local",vpn)
+                            putBoolean("managed",managed)
+                            remove("earned")
+                            putString("provider", host)
+                            putStringSet("games", timed)
+                            putStringSet("browsers", all - timed)
+                        }
+                        changingDns = false
+                        FilterVpn.ensure(c,true)
+                        updateMeter()
+                        sync()
+                        if (managed) pin(always)
+                        if (selected.isNotEmpty() && (!AppWatch.connected || !c.hasUsage()))
+                            return@withContext "Settings saved. Enable Accessibility and Usage access, then verify."
                     }
-                    store {
-                        (selected - choices).forEach { remove("signer.$it") }
-                        identities.forEach { (name, identity) -> putString("signer.$name", identity) }
-                        putBoolean("school", currentPlan.school)
-                        putInt("exam", currentPlan.exam)
-                        putLong("examDate", currentPlan.examDate)
-                        putBoolean("family", dns)
-                        putString("provider", host)
-                        putStringSet("games", choices.intersect(games.keys))
-                        putStringSet("browsers", choices.intersect(sources.keys))
-                    }
-                    changingDns = false
-                    sync()
+                    else -> error("Invalid request")
                 }
-                else -> error("Invalid request")
-            }
-            message
-        } catch (_: Exception) {
-            if (!authorized) return@withContext "Authorization unavailable. Retry on this device."
-            // An unrelated selection or alarm failure must not clear the adult policy.
-            if (action == "apply" && changingDns) runCatching {
-                if (priorFilter) applyFamily(oldProvider) else removeFamily()
-            }
-            if (activatingStrict) {
-                strictFlags.forEach { runCatching { device.clearUserRestriction(admin, it) } }
-                runCatching { device.setUninstallBlocked(admin, c.packageName, false) }
-                store { remove("strict"); remove("testedOn") }
-            }
-            "Action incomplete. Refresh readback. Check alarms, DNS and app eligibility or use authorized recovery."
-        } finally { input.fill(' ') }
+                message
+            } catch (_: Exception) {
+                if (!authorized) return@withContext "Authorization unavailable. Retry on this device."
+                // An unrelated selection or alarm failure must not clear the adult policy.
+                if (action == "apply" && changingDns) runCatching {
+                    if (priorFilter) applyFamily(oldProvider) else removeFamily()
+                }
+                if (activatingStrict) {
+                    strictFlags.forEach { runCatching { device.clearUserRestriction(admin, it) } }
+                    runCatching { device.setUninstallBlocked(admin, c.packageName, false) }
+                    store { remove("strict"); remove("testedOn") }
+                }
+                "Action incomplete. Refresh readback. Check authorization, VPN consent, DNS and app eligibility or use authorized recovery."
+            } finally { input.fill(' '); replacement.fill(' ') }
+        }
     }
 
     private fun sync() {
-        if (!available) return
-        if (p.getBoolean("recovering", false)) { check(releaseAll()); return }
-        val midnight = LocalDate.now().plusDays(1).atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
-        val left = minOf(remaining, (midnight - System.currentTimeMillis()).coerceAtLeast(0))
-        val open = left > 0 && exact && runCatching {
-            alarm.setExactAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP,
-                minOf(allowance.start + WINDOW, now + left), event)
+        if (p.getBoolean("recovering",false)) { check(releaseAll()); return }
+        val watching = AppWatch.connected && c.hasUsage()
+        if (selected.isNotEmpty() && !watching) c.alert("Check Accessibility and Usage access in Protection center.",48)
+        if (selected.any { !eligible(it) }) c.alert("Review excluded or missing apps.",49)
+        if (!managedMode) {
+            store { putString("result","Standard settings saved. Verify permissions and blocking.") }
+            return
+        }
+        check(available)
+        val open = remaining > 0 && exact && watching && runCatching {
+            alarm.setExactAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP,now + remaining,event)
         }.isSuccess
-        // Always attempt independent controls, even if a different subsystem failed.
-        val packagesOk = runCatching { packages(targets(set("games"), set("browsers"), open)) }.isSuccess
+        val packagesOk = runCatching { packages(restrictions(permanent,daily,open)) }.isSuccess
         val strictOk = !strict || runCatching {
             if (strictFlags.any { !device.getUserRestrictions(admin).getBoolean(it) } ||
                 !device.isUninstallBlocked(admin, c.packageName)) enforceStrict()
@@ -350,17 +451,20 @@ class Guard(private val c: Context) {
     }
 
     suspend fun reconcile(action: String? = null) = withContext(worker) {
-        if (!available || !configured) return@withContext
+        if (!configured) return@withContext
         runCatching {
+            if (action == Intent.ACTION_PACKAGE_ADDED && (selected.isNotEmpty() || local || family))
+                c.alert("New install. Review app selections in Protection center.",49)
             if (action == Intent.ACTION_MY_PACKAGE_REPLACED) store { remove("drill"); remove("testedOn") }
-            if (action == Intent.ACTION_DATE_CHANGED || action == Intent.ACTION_TIME_CHANGED || action == Intent.ACTION_TIMEZONE_CHANGED ||
-                action == Intent.ACTION_BOOT_COMPLETED) store { remove("boot") }
+            if (local) FilterVpn.ensure(c)
+            updateMeter()
             sync()
-        }.onFailure { store { putString("result", "Policy check failed. Verify or recover.") } }
+            if (managedMode && pinned && device.getAlwaysOnVpnPackage(admin) != c.packageName) pin(true)
+        }.onFailure { c.alert("Policy check failed. Open Protection center."); store { putString("result", "Policy check failed. Verify or recover.") } }
     }
 
     val provider get() = p.getString("provider", FAMILY) ?: FAMILY
-    val gamesManaged get() = available && set("games").isNotEmpty()
+    val gamesManaged get() = daily.isNotEmpty()
     // Keep the entertainment commitment independent of editable study preferences.
     private fun minimum(rows: List<Day>): Int {
         val approvedPlan = Plan(p.getBoolean("school", true), 0, -1, -1, p.getInt("exam", -1),
@@ -368,17 +472,16 @@ class Guard(private val c: Context) {
         return assign(today, rows.filter { it.date < today }, approvedPlan)?.minutes ?: 1
     }
     private val approved get() = p.getLong("approved", -1) == today
-    val exhausted get() = gamesManaged && allowance.day == today && remaining == 0L &&
-        allowance.boot == boot && now - allowance.start >= WINDOW
+    val exhausted get() = gamesManaged && meter.day == today && meter.left == 0L
 
     fun entertainment(day: Day, rows: List<Day>): String = when {
         !gamesManaged -> "Entertainment · unmanaged"
-        remaining > 0 -> "Entertainment · ${(remaining + 59999) / 60000} min remaining"
-        allowance.day >= today -> "Entertainment · no time left today"
+        exhausted -> "Daily allowance exhausted"
         !day.daytimeDone() -> "Entertainment · finish daytime objectives"
         !day.mayUnlock(minimum(rows), approved) -> "Reduced workload · trusted approval needed"
-        !exact -> "Alarms & reminders permission needed"
-        else -> "30 min available · start in Protection center"
+        !AppWatch.connected || !c.hasUsage() || managedMode && !exact -> "Check monitoring permissions"
+        remaining <= 0 -> "Checking date and eligibility"
+        else -> "Entertainment · ${(remaining + 59999) / 60000} min remaining"
     }
 
     fun report(): Map<String, String> {
@@ -401,7 +504,7 @@ class Guard(private val c: Context) {
             else -> "Off"
         }
         fun suspended(apps: Map<String,String>): String {
-            if (!owner) return "Requires Device Owner"
+            if (!owner) return "Standard · verify selected launches"
             val names = (selected + set("affected")).intersect(apps.keys)
             return names.joinToString { name ->
                 val status = runCatching { if (!eligible(name)) "review required" else if (device.isPackageSuspended(admin, name)) "suspended" else "available" }
@@ -410,13 +513,39 @@ class Guard(private val c: Context) {
             }.ifEmpty { "None selected" }
         }
         return linkedMapOf(
+            "VPN" to FilterVpn.status(c),
+            "Entertainment" to when {
+                daily.isEmpty() -> "Inactive"
+                !AppWatch.connected || !c.hasUsage() || managedMode && !exact -> "Permission required"
+                exhausted -> "Exhausted · verify block"
+                else -> "Monitor connected · verify launch"
+            },
+            "App limits" to when {
+                selected.isEmpty() -> "None selected"
+                selected.any { !eligible(it) } -> "Degraded · review exclusions"
+                !managedMode && !AppWatch.connected -> "Permission required"
+                else -> "Verify selected apps"
+            },
+            "Alerts" to if (c.getSystemService(NotificationManager::class.java).areNotificationsEnabled()) "Allowed" else "Permission required",
             "Adult website filtering" to when {
+                local -> FilterVpn.status(c)
                 link == null -> "Unverified · no network data"
                 running && dns in listOf(FAMILY, ADULT) -> "Resolver observed · filtering unverified"
                 else -> "CleanBrowsing not detected"
             },
             "Policy integrity" to runCatching {
-                val problems = audit()
+                if (!managedMode) return@runCatching when {
+                    selected.any { !eligible(it) } -> "Degraded · review apps"
+                    selected.isNotEmpty() && (!AppWatch.connected || !c.hasUsage()) -> "Permission required"
+                    local -> FilterVpn.status(c)
+                    else -> "Standard · filtering inactive"
+                }
+                val problems = audit() + buildList {
+                    if (!available) add("Owner unavailable")
+                    if (pinned && owner && device.getAlwaysOnVpnPackage(admin) != c.packageName) add("Always-on VPN missing")
+                    if (gamesManaged && (!AppWatch.connected || !c.hasUsage() || !exact)) add("Entertainment permissions missing")
+                    if (local && !FilterVpn.status(c).startsWith("VPN connected")) add("Check VPN")
+                }
                 when {
                     problems.isNotEmpty() -> "Check · " + problems.joinToString()
                     !available -> "Owner enforcement unavailable"
@@ -432,12 +561,14 @@ class Guard(private val c: Context) {
             },
             "Device Owner" to if (owner) "System is owner" else "System is not owner",
             "Trusted person" to if (configured) "Code configured" else "Not configured",
+            "Always-on VPN" to flag(runCatching { device.getAlwaysOnVpnPackage(admin) == c.packageName }.getOrNull()),
+            "Chrome Secure DNS off" to policy(managed?.getString("DnsOverHttpsMode") == "off"),
             "SafeSearch" to policy(managed?.getBoolean("ForceGoogleSafeSearch")),
             "YouTube Restricted Mode · web" to policy(managed?.let { it.getInt("ForceYouTubeRestrict") == 2 }),
             "Incognito disabled" to policy(managed?.let { it.getInt("IncognitoModeAvailability") == 1 }),
             "Restricted browsers" to suspended(alternate),
             "Restricted social apps" to suspended(socialApps),
-            "Games" to suspended(games),
+            "Selected apps" to suspended(catalog),
             "DNS settings lock" to flag(ownerFlags?.getBoolean(UserManager.DISALLOW_CONFIG_PRIVATE_DNS)),
             "VPN settings lock" to flag(ownerFlags?.getBoolean(UserManager.DISALLOW_CONFIG_VPN)),
             "App control restriction" to flag(ownerFlags?.getBoolean(UserManager.DISALLOW_APPS_CONTROL)),
@@ -449,14 +580,4 @@ class Guard(private val c: Context) {
         )
     }
 
-    suspend fun begin(): String = withContext(worker) {
-        val rows = c.db().journal().all()
-        val earned = rows.firstOrNull { it.date == today }?.mayUnlock(minimum(rows), approved) == true ||
-            (rows.isNotEmpty() && today - rows.last().date >= 90)
-        if (!available || !exact || boot < 0 || set("games").isEmpty() || !allowance.eligible(today, earned))
-            return@withContext "Unavailable. Check completion, selected apps, time and alarm access."
-        store { putLong("day", today); putLong("start", now); putInt("boot", boot) }
-        reconcile()
-        message
-    }
 }

@@ -9,6 +9,17 @@ trap 'echo "::error::Owner probe failed at line $LINENO"' ERR
 adb install -t app/build/outputs/apk/trial/app-trial.apk
 adb install -t app/build/outputs/apk/development/app-development.apk
 adb install -t app/build/outputs/apk/androidTest/development/*.apk
+# Only this isolated, disposable test identity receives VPN consent on the test AVD.
+adb shell appops set com.me.system.probe ACTIVATE_VPN allow
+adb shell pm grant com.me.system.probe android.permission.POST_NOTIFICATIONS
+standard=$(adb shell am instrument -w -e standard true com.me.system.probe.test/com.me.system.OwnerProbe)
+printf '%s\n' "$standard"
+if ! grep -q 'ownerResult=PASS' <<< "$standard"; then
+  echo "::error::Standard probe $(grep -E 'failure=|shortMsg=|Error=' <<< "$standard" |head -1)"
+  exit 1
+fi
+echo "::notice::$(grep 'vpnResult=' <<< "$standard")"
+adb shell pm clear com.me.system.probe | grep -q Success
 adb shell dpm set-device-owner --user 0 "$component"
 trap 'adb shell dpm remove-active-admin --user 0 "$component"' EXIT
 output=$(adb shell am instrument -w com.me.system.probe.test/com.me.system.OwnerProbe)

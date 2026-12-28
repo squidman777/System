@@ -49,3 +49,22 @@ fun Day.requiresApproval(minimum: Int) = mode != 0 || studyGoal() < minimum ||
 
 fun Day.mayUnlock(minimum: Int, approved: Boolean) =
     daytimeDone() && (!requiresApproval(minimum) || approved)
+
+val catalog = games + sources + mapOf(
+    "com.google.android.youtube" to "YouTube", "com.facebook.katana" to "Facebook",
+    "com.zhiliaoapp.musically" to "TikTok", "com.netflix.mediaclient" to "Netflix",
+    "com.roblox.client" to "Roblox", "com.mojang.minecraftpe" to "Minecraft",
+    "com.supercell.brawlstars" to "Brawl Stars", "com.snapchat.android" to "Snapchat",
+    "com.discord" to "Discord")
+
+fun restrictions(permanent: Set<String>, daily: Set<String>, earned: Boolean) =
+    (permanent + if (earned) emptySet() else daily).intersect(catalog.keys)
+
+fun fresh(start: Long, now: Long) = now - start in 0..30000L
+
+data class Meter(val day: Long, val used: Long) {
+    fun advance(local: Long, trusted: Long) =
+        if (local == trusted && trusted > day) Meter(trusted,0) else this
+    fun charge(elapsed: Long) = copy(used = (used + elapsed.coerceIn(0,WINDOW)).coerceAtMost(WINDOW))
+    val left get() = (WINDOW - used).coerceIn(0,WINDOW)
+}

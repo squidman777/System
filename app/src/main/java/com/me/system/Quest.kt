@@ -11,6 +11,14 @@ fun Day.moves(): List<Move> = when {
         Move("Warm-up", 5, "min", "March gently, circle arms and rehearse shallow squats.", 1),
         Move("${pushes[stage / 6].replaceFirstChar { it.uppercase() }} push-ups", target, "reps",
             "Use a fixed support. Keep your body straight, elbows angled back. Lower slowly. Leave two reps in reserve."),
+    ) + if (routine == 2) listOf(
+        Move("Pause squats", 6, "reps", "Sit back over both feet. Pause one breath at a comfortable depth. Use wall support."),
+        Move("Supported split squats", 4, "per side", "Use wall support. Stagger feet, bend both knees a little. Log the lower side."),
+        Move("Hip hinge", 8, "reps", "Soft knees, slide hips back with neutral spine. Stand by squeezing glutes."),
+        Move("Knee side plank", 8, "sec per side", "Elbow under shoulder, knees bent. Lift hips, breathe. Repeat on other side."),
+        Move("Bird dogs", 4, "per side", "On hands and knees slide opposite hand and foot away. Keep pelvis level."),
+        Move("Prone pull-downs", 6, "reps", "Face down, neck neutral. Draw arms from overhead to ribs without arching. Shorten reach if needed.")
+    ) else listOf(
         Move("Squats", 8, "reps", "Sit back, feet flat. Keep knees tracking over toes. Use comfortable depth."),
         Move("Supported lunges", 4, "per side", "Hold stable support. Step back and lower gently. Log the lower side."),
         Move("Glute bridges", 8, "reps", "Lie on your back with knees bent. Lift hips without arching."),
