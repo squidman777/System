@@ -35,6 +35,7 @@ fun SecurityPanel(section: String) {
     var permanent by remember { mutableStateOf(g.permanent) }
     var daily by remember { mutableStateOf(g.daily) }
     var step by remember { mutableIntStateOf(1) }
+    var strictConsent by remember { mutableStateOf(false) }
     var consent by remember { mutableStateOf(false) }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
         result = if (VpnService.prepare(c) == null) "Permission granted. Apply to start." else "VPN permission required."
@@ -51,7 +52,10 @@ fun SecurityPanel(section: String) {
         }
     }
     @Composable fun settings(label: String, intent: String) {
-        Action({ runCatching { c.startActivity(Intent(intent)) }.onFailure { result = "Find $label in Android Settings." } }) { Text(label) }
+        Action({ runCatching { c.startActivity(Intent(intent).apply {
+                if (intent == Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM)
+                    data = android.net.Uri.fromParts("package",c.packageName,null)
+            }) }.onFailure { result = "Find $label in Android Settings." } }) { Text(label) }
     }
     if (result.isNotBlank()) Text(result)
     if (section == "code") {
@@ -66,15 +70,16 @@ fun SecurityPanel(section: String) {
         Text("SETUP   /   $step of 6")
         when (step) {
             1 -> {
+                if (!g.available) Text("Managed requires a privately signed APK on an eligible phone. Check the MAX guide before enrollment. Do not reset your phone.")
                 Text("Standard needs no reset. Android can stop or uninstall System, disconnect VPN or revoke access. Managed requires a personally signed owner installation. Recover first to leave Managed.")
                 Action({ managed = false; vpn = true },enabled = !g.managedMode) { Text("Standard") }
-                Action({ managed = true; vpn = false },enabled = g.available) { Text("Managed") }
+                Action({ managed = true; dns = true; vpn = g.local; pin = g.pinned },enabled = g.available) { Text("Managed") }
                 Text(if (managed) "Managed selected" else "Standard selected")
             }
             2 -> SecurityPanel("code")
             3 -> {
                 Text("DNS only. CleanBrowsing receives domain queries over TLS. No HTTPS inspection. Encrypted browser DNS and direct addresses may bypass filtering. Use Automatic Private DNS in Standard. Only one VPN can run.")
-                if (managed) toggle("Managed DNS, Chrome and VPN settings locks",dns) { dns = it }
+                if (managed) Text("Managed DNS and VPN settings locks required. Check Chrome policy separately.")
                 toggle("DNS-only VPN · restart when permitted",vpn) { vpn = it }
                 if (vpn) {
                     Action({
@@ -114,10 +119,12 @@ fun SecurityPanel(section: String) {
                 Text("Check VPN and resolver above. Test a selected app, verify calls and school apps, then test offline recovery. Reapply after recovery.")
                 Action({ scope.launch { g.reconcile(); FilterVpn.ensure(c,true); result = g.report()["Policy integrity"].orEmpty() } }) { Text("Verify protection") }
                 if (g.available && g.managedMode && !g.strict) {
-                    ask("I verified a real restriction · run recovery drill","drill")
+                    Text("Turn off mobile data and Wi-Fi. This drill removes all restrictions. Verify access offline, then reapply the identical selection online.")
+                    ask("I verified the restrictions · run offline recovery drill","drill")
                     if (g.drill && BuildConfig.BUILD_TYPE == "release") {
-                        Text("Strict blocks safe boot, Settings reset, date changes, app control and uninstall. Keep the recovery code offline.")
-                        ask("I tested recovery on this phone and consent to strict mode","strict")
+                        Text("Strict requests restrictions on System force-stop, clearing data, safe boot, Settings reset, date changes, app control and uninstall. Keep the recovery code offline.")
+                        toggle("I verified offline recovery, connectivity and essential apps on this phone with this personal release key.",strictConsent) { strictConsent = it }
+                        ask("I consent to strict mode","strict",strictConsent)
                     }
                 }
             }
@@ -159,8 +166,8 @@ fun SecurityPanel(section: String) {
                     scope.launch {
                         try {
                             result = if (key == "setup") g.setup(replacement)
-                            else g.request(input,key,permanent + daily,dns,true,host,daily,vpn,pin && vpn && managed,replacement)
-                        } finally { input.fill(' '); replacement.fill(' '); busy = false; operation = ""; consent = false }
+                            else g.request(input,key,permanent + daily,managed || dns,true,host,daily,vpn,pin && vpn && managed,replacement)
+                        } finally { input.fill(' '); replacement.fill(' '); busy = false; operation = ""; consent = false; strictConsent = false }
                     }
                 },enabled = !busy && (operation == "setup" || code.isNotEmpty()) &&
                     (!changing || next.length >= 10 && next == repeat)) { Text("AUTHORIZE") }

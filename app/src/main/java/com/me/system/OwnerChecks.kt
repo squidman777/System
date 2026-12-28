@@ -38,3 +38,11 @@ fun strictEligible(consent: Boolean, verified: Boolean, build: String, physical:
     consent && verified && physical && build in setOf("development", "release")
 
 fun canAdoptDns(automatic: Boolean, host: String?) = automatic || host in setOf(FAMILY, ADULT)
+
+/** A transport change or a different set of suspensions needs a fresh recovery test. */
+internal fun drillProfile(build: String, identity: String, host: String, vpn: Boolean, pin: Boolean,
+                          permanent: Set<String>, daily: Set<String>, identities: Map<String,String>) =
+    listOf(build,identity,host,vpn,pin,permanent.sorted(),daily.sorted(),identities.toSortedMap()).joinToString("|")
+
+internal fun managedWindow(remaining: Long, midnightIn: Long, exact: Boolean, watching: Boolean) =
+    if (!exact || !watching) 0L else minOf(remaining,midnightIn).coerceIn(0L,WINDOW)
