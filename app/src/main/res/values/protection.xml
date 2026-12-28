@@ -1,0 +1,5 @@
+<resources>
+    <string name="watch_name">System · selected app limits</string>
+    <string name="watch_description">Checks the foreground app for chosen limits and returns Home on a blocked launch. If the Settings page gate is on, reads text on Android Settings and VPN dialog screens to recognize System\'s own pages. Nothing is saved or sent. Disable here to revoke access.</string>
+    <string name="admin_description">Adds an Android deactivation step before uninstall. Settings can still remove this administrator. No screen lock or wipe powers requested.</string>
+</resources>

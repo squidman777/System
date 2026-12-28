@@ -1,0 +1,142 @@
+name: Android
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+      - name: Install Android SDK packages
+        run: |
+          if [[ ! -f "$ANDROID_HOME/platforms/android-36/android.jar" || ! -x "$ANDROID_HOME/build-tools/35.0.0/aapt2" ]]; then
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;35.0.0"
+          fi
+      - name: Debug unit tests
+        id: debug
+        run: ./gradlew testDebugUnitTest
+      - name: Release unit tests
+        id: release
+        if: "!cancelled()"
+        run: ./gradlew testReleaseUnitTest testCandidateUnitTest testDevelopmentUnitTest testTrialUnitTest
+      - name: Android lint
+        id: lint
+        if: "!cancelled()"
+        run: ./gradlew lint lintCandidate lintRelease lintDevelopment lintTrial
+      - name: Assemble debug
+        id: apk
+        if: "!cancelled()"
+        run: ./gradlew assembleDebug assembleCandidate assembleDevelopment assembleRelease assembleTrial
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: "!cancelled() && steps.apk.outcome == 'success'"
+        with:
+          name: System-debug-preview
+          path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: validation-reports
+          path: |
+            app/build/reports/
+            app/build/test-results/
+      - name: Verify Room migration SQL
+        run: python3 scripts/check_migration.py
+      - name: Report outcomes
+        if: always()
+        run: |
+          echo "Debug tests — ${{ steps.debug.outcome }}" >> "$GITHUB_STEP_SUMMARY"
+          echo "Release tests — ${{ steps.release.outcome }}" >> "$GITHUB_STEP_SUMMARY"
+          echo "Lint — ${{ steps.lint.outcome }}" >> "$GITHUB_STEP_SUMMARY"
+          echo "Debug APK — ${{ steps.apk.outcome }}" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: System-RC
+          path: app/build/outputs/apk/candidate/app-candidate.apk
+          if-no-files-found: error
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: System-RC4-side-by-side
+          path: app/build/outputs/apk/trial/app-trial.apk
+          if-no-files-found: error
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: System-MAX-managed-signing-kit
+          path: |
+            app/build/outputs/apk/release/*-unsigned.apk
+            app/build/outputs/apk/development/*-unsigned.apk
+            scripts/sign_private.py
+            RC3.md
+            RC4_PROTECTION_REPORT.md
+            MAX_MANAGED.md
+            SIGNING.md
+          if-no-files-found: error
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: System-MAX-8-unsigned-release
+          path: app/build/outputs/apk/release/app-release-unsigned.apk
+          if-no-files-found: error
+      - name: Compile isolated owner instrumentation
+        run: ./gradlew -PemulatorProbe=true assembleDevelopment assembleDevelopmentAndroidTest
+      - name: Android 16 navigation and screenshots
+        timeout-minutes: 20
+        run: |
+          ./gradlew --stop
+          bash scripts/boot.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: Android-16-screenshots
+          path: screens/*.png
+          if-no-files-found: error
+
+  sign:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    needs: validate
+    runs-on: ubuntu-latest
+    environment: debug-signing
+    permissions:
+      actions: read
+    steps:
+      - name: Retrieve validated preview
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run download "$GITHUB_RUN_ID" -R "$GITHUB_REPOSITORY" -n System-debug-preview
+      - name: Sign and check pinned certificate
+        env:
+          KEY_DATA: ${{ secrets.SYSTEM_DEBUG_P12 }}
+          KEY_PASSWORD: ${{ secrets.SYSTEM_DEBUG_PASSWORD }}
+          CERT_SHA256: ${{ vars.SYSTEM_DEBUG_SHA256 }}
+        run: |
+          set -euo pipefail
+          umask 077
+          key=$(mktemp)
+          trap 'rm -f "$key"' EXIT
+          test -n "$KEY_PASSWORD"
+          printf '%s' "$KEY_DATA" | base64 -d > "$key"
+          unset KEY_DATA
+          signer="$ANDROID_HOME/build-tools/35.0.0/apksigner"
+          "$signer" sign --ks "$key" --ks-type PKCS12 --ks-key-alias systemdebug \
+            --ks-pass env:KEY_PASSWORD --key-pass env:KEY_PASSWORD \
+            --out System-debug.apk app-debug.apk
+          unset KEY_PASSWORD
+          digest=$("$signer" verify --print-certs System-debug.apk | awk '/certificate SHA-256 digest:/ {print $NF}')
+          [[ "$digest" =~ ^[a-f0-9]{64}$ && "$digest" == "$CERT_SHA256" ]]
+          echo "Verified signing certificate SHA-256 $digest" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: System-debug-stable
+          path: System-debug.apk
+          if-no-files-found: error
