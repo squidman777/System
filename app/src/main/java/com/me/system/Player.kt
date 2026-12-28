@@ -29,7 +29,8 @@ data class Day(
     val reflection: String = "",
     val topic: String = "",
     @ColumnInfo(defaultValue = "''") val work: String = "",
-    @ColumnInfo(defaultValue = "-1") val performed: Int = -1
+    @ColumnInfo(defaultValue = "-1") val performed: Int = -1,
+    @ColumnInfo(defaultValue = "0") val routine: Int = 0
 ) {
     fun done(i: Int) = mask and (1 shl i) != 0
     val xp get() = mask.countOneBits() * 10 + if (mask == 63) 20 else 0
@@ -104,11 +105,11 @@ fun assign(date: Long, history: List<Day>, plan: Plan): Day? {
         val lifts = recent.filter { it.strength }
         val peers = recent.filter { it.done(3) && it.mode < 2 }
         val change = when {
-            lifts.any { it.done(0) && (!it.clean || !it.rested || it.effort > 8 || it.reserve < 1) } -> -1
+            lifts.any { it.done(0) && (!it.clean || it.work.isNotEmpty() && !it.fullVolume() || !it.rested || it.effort > 8 || it.reserve < 1) } -> -1
             lifts.size == 3 && lifts.all { it.ready } && plan.mode == 0 -> 1
             else -> 0
         }
-        stage = (stage + change).coerceIn(0, 23)
+        stage = (stage + change).coerceIn(if (lifts.any { it.routine > 0 } || stage < 0) -2 else 0, 23)
         val shift = when {
             peers.any { !it.confident } -> -1
             peers.count { it.confident } >= 5 -> 1
@@ -139,6 +140,7 @@ fun assign(date: Long, history: List<Day>, plan: Plan): Day? {
         else -> base + extra + if (urgent) 20 else 0
     }
     return Day(date, n, subject, minutes, stage, social, review, plan.mode,
+        routine = 1 + (((n - 1) / 7) * 3 + ((n - 1) % 7) / 2) % 2,
         topic = if (subject == plan.unfinished) plan.topic else "")
 }
 

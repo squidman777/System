@@ -15,3 +15,6 @@ Private sideload for one user on Realme Narzo 70 Turbo, Android 16. No ads, subs
 
 ## Accelerated delivery
 The three authorized stages group items 1–5 (player), 6–9 (owner controls) and 10 (release). Preserve each gate above. Use targeted development tests, full tests and lint at stage boundaries, then one consolidated CI run per candidate revision. Keep physical verification and personal signing separate from automated checks.
+
+## RC4 acceptance
+Standard uses consented DNS-only VPN and selected foreground app limits. Managed adds opt-in owner readback and recovery. Permanent selections take precedence over a single foreground budget. Require a new code check per protected operation. No automatic provisioning, lockdown or strict mode. Verify with Android 16 and the physical checklist in RC4_PROTECTION_REPORT.md. Room 4 preserves legacy sets and schedules alternating full-body sessions with weekly readiness checks. Physical acceptance remains mandatory.

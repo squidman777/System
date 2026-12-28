@@ -47,21 +47,14 @@ fun Protection(compact: Boolean = false) {
         Text("Protection  /  ${report["Adult website filtering"] ?: "Checking…"}")
         return
     }
-    Text("Live Android readback · domain filtering only. No image classification or HTTPS inspection.")
-    report.forEach { (name, state) ->
-        Column {
-            Text(name)
-            Text(state, color = MaterialTheme.colorScheme.primary)
-        }
+    Text("ABSOLUTE LOCK",color = MaterialTheme.colorScheme.primary)
+    report.filterKeys { it in setOf("Adult website filtering","Entertainment","VPN","App limits","Alerts","Trusted person","Device Owner","Strict mode","Policy integrity") }
+        .forEach { (k,v) -> Text("$k  /  $v") }
+    Action({ refresh++; FilterVpn.ensure(c,true) }) { Text("Verify protection") }
+    Section("Configure protection") { SecurityPanel("policies") }
+    Section("Android policy details") {
+        report.forEach { (k,v) -> Text("$k  /  $v") }
+        Text("Check chrome://policy in managed Chrome. YouTube app settings are separate.")
     }
-    Action({ refresh++ }) { Text("Refresh readback") }
-    if (!guard.available) {
-        Text("Manual setup · Android Settings → Connection & sharing → Private DNS → provider hostname. Save one host and refresh. Android lets the user change this without a code on unmanaged phones.")
-        androidx.compose.foundation.text.selection.SelectionContainer {
-            Text("Family · stricter\n$FAMILY\n\nAdult · requested hostname\n$ADULT")
-        }
-        Action({ c.startActivity(Intent(Settings.ACTION_WIRELESS_SETTINGS)) }) { Text("Open network settings") }
-    }
-    Text("Check the selected provider on its official test page. Confirm policies in chrome://policy. The YouTube app has separate controls.")
-    SecurityPanel("policies")
+    SecurityPanel("recovery")
 }

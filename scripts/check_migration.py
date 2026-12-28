@@ -28,3 +28,10 @@ for command in re.findall(r'connection.execSQL\("([^"]+)"\)', sql3):
 assert db.execute("SELECT mask, reps, reflection, work, performed FROM Day").fetchone() == (1, 5, "saved", "", -1)
 assert db.execute("PRAGMA integrity_check").fetchone() == ("ok",)
 print("Room 1 to 2 to 3 migration SQL preserved installation date, columns and keys")
+sql4 = Path("app/build/generated/ksp/debug/kotlin/com/me/system/SystemDatabase_AutoMigration_3_4_Impl.kt").read_text()
+db.execute("UPDATE Day SET work='5,4,4', performed=1")
+for command in re.findall(r'connection.execSQL\("([^"]+)"\)', sql4):
+    db.execute(command)
+assert db.execute("SELECT mask,reps,reflection,work,performed,routine FROM Day").fetchone() == (1,5,"saved","5,4,4",1,0)
+assert db.execute("PRAGMA integrity_check").fetchone() == ("ok",)
+print("Room 4 preserved original routine and progress")

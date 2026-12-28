@@ -11,21 +11,62 @@ import java.util.UUID
 
 /** Runs only on the disposable CI AVD with the isolated development application ID. */
 class OwnerProbe : Instrumentation() {
+    private var unmanaged = false
     override fun onCreate(arguments: Bundle?) {
         super.onCreate(arguments)
+        unmanaged = arguments?.getString("standard") == "true"
         start()
     }
 
     override fun onStart() {
         val result = Bundle()
         try {
-            runBlocking { exercise(result) }
+            runBlocking { if (unmanaged) standard(result) else exercise(result) }
             result.putString("ownerResult", "PASS")
             finish(Activity.RESULT_OK, result)
         } catch (error: Throwable) {
             result.putString("failure", error.javaClass.simpleName + " at " +
                 error.stackTrace.firstOrNull { it.className.contains("OwnerProbe") }?.lineNumber)
             finish(Activity.RESULT_CANCELED, result)
+        }
+    }
+
+    private suspend fun standard(result: Bundle) {
+        val c = targetContext
+        check(c.packageName == "com.me.system.probe")
+        val guard = Guard(c)
+        check(!guard.owner && !guard.configured)
+        val code = UUID.randomUUID().toString()
+        guard.setup(code.toCharArray())
+        check(android.net.VpnService.prepare(c) == null)
+        guard.request(code.toCharArray(),"standard",consent=true,vpn=true)
+        check(guard.local)
+        try {
+            repeat(60) {
+                if (FilterVpn.status(c).startsWith("Degraded · reconnect") ||
+                    FilterVpn.status(c).startsWith("Unverified")) Thread.sleep(250)
+            }
+            val answers = listOf(DnsWire.V4,DnsWire.V6).map { ip ->
+                java.net.DatagramSocket().use { socket ->
+                    socket.soTimeout = 50000
+                    val q = DnsWire.probe
+                    socket.send(java.net.DatagramPacket(q,q.size,java.net.InetAddress.getByName(ip),53))
+                    val a = java.net.DatagramPacket(ByteArray(4096),4096)
+                    socket.receive(a)
+                    check(DnsWire.valid(q,a.data.copyOf(a.length)))
+                    val rc = a.data[3].toInt() and 15
+                    check(rc == 2 || (rc == 0 && DnsWire.word(a.data,6) > 0))
+                    if (rc == 2) "SERVFAIL (no upstream proof)" else "example.org answered"
+                }
+            }
+            result.putString("vpnResult", "UDP v4/v6 $answers " + FilterVpn.status(c))
+            check(answers.all { it == "example.org answered" })
+            check(guard.request("incorrect-input".toCharArray(),"recover").contains("failed"))
+            check(guard.local)
+            Thread.sleep(1300)
+        } finally {
+            check(guard.request(code.toCharArray(),"recover").startsWith("Restrictions removed"))
+            check(!guard.local)
         }
     }
 

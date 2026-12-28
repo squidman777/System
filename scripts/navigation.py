@@ -85,6 +85,9 @@ for tab, marker in [("Status", "Name not set"), ("History", "No records yet"),
                     ("Settings", "Protection center")]:
     tap(tab)
     capture(tab.lower(), marker)
+    if tab == "Settings":
+        tap("Protection center")
+        capture("absolute-lock", "ABSOLUTE LOCK")
     adb("shell", "input", "keyevent", "BACK")
     find("Daily Quests")
 

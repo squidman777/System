@@ -1,124 +1,171 @@
 package com.me.system
 
-import android.app.Activity
-import android.view.WindowManager
+import android.content.Intent
+import android.net.VpnService
+import android.provider.Settings
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.*
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.launch
+import androidx.compose.ui.window.*
+import kotlinx.coroutines.*
 
 @Composable
 fun SecurityPanel(section: String) {
     val c = LocalContext.current
-    val guard = remember { Guard(c) }
-    var expanded by remember { mutableStateOf(false) }
-    var result by remember { mutableStateOf(guard.message) }
-    var busy by remember { mutableStateOf(false) }
+    val g = remember { Guard(c) }
     val scope = rememberCoroutineScope()
-    fun run(operation: suspend () -> String) {
-        if (busy) return
-        busy = true
-        scope.launch {
-            try { result = operation() }
-            catch (_: Exception) { result = "Operation incomplete. Check device settings." }
-            finally { busy = false }
-        }
-    }
-    if (section == "policies" && guard.gamesManaged) {
-        Text("One shared 30-minute window after daytime work. Health changes, lower study targets than the authorized schedule or a modified circuit need trusted approval for access only. Time runs even while away. Reboot or clock changes end it.")
-        Action({ run { guard.begin() } }, enabled = !busy) { Text("Start entertainment window") }
-    }
-    if (section != "code" && (!guard.available || !guard.configured)) {
-        Text(if (!guard.configured) "Set up Trusted-person authorization first." else "Managed changes require the privately signed Device Owner build.")
-        return
-    }
-    Action({ expanded = !expanded }, enabled = !busy) { Text(if (expanded) "Cancel" else "Authorize") }
-    if (result.isNotEmpty()) Text(result)
-    if (!expanded) return
-    DisposableEffect(c) {
-        val window = (c as? Activity)?.window
-        window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
-        onDispose { window?.clearFlags(WindowManager.LayoutParams.FLAG_SECURE) }
-    }
-    var code by remember { mutableStateOf("") }
-    var confirm by remember { mutableStateOf("") }
-    val setup = !guard.configured
-    if (setup) Text("Have a trusted person choose 10–128 characters. Keep a private backup. There is no reset code.")
-    @Composable fun secret(label: String, value: String, change: (String) -> Unit) {
-        OutlinedTextField(value, { change(it.take(128)) }, Modifier.fillMaxWidth(), enabled = !busy,
-            label = { Text(label) }, singleLine = true, visualTransformation = PasswordVisualTransformation(),
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false))
-    }
-    secret("Trusted-person code", code) { code = it }
-    if (setup) secret("Repeat code", confirm) { confirm = it }
-    var choices by remember { mutableStateOf(guard.selected) }
-    var family by remember { mutableStateOf(guard.family) }
-    var host by remember { mutableStateOf(guard.provider) }
+    var result by remember { mutableStateOf("") }
+    var operation by remember { mutableStateOf("") }
+    var title by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var managed by remember { mutableStateOf(g.managedMode) }
+    var vpn by remember { mutableStateOf(g.local || !managed) }
+    var pin by remember { mutableStateOf(g.pinned) }
+    var dns by remember { mutableStateOf(g.family || !g.managedMode) }
+    var host by remember { mutableStateOf(g.provider) }
+    var permanent by remember { mutableStateOf(g.permanent) }
+    var daily by remember { mutableStateOf(g.daily) }
+    var step by remember { mutableIntStateOf(1) }
     var consent by remember { mutableStateOf(false) }
-    var drill by remember { mutableStateOf(false) }
-    var strict by remember { mutableStateOf(false) }
-    @Composable fun action(title: String, key: String, agreed: Boolean = true) {
-        Action({
-            val input = code.toCharArray()
-            code = ""
-            confirm = ""
-            run {
-                val answer = if (key == "setup") guard.setup(input)
-                    else guard.request(input, key, choices, family, agreed, host)
-                expanded = false
-                answer
-            }
-        }, enabled = !busy && code.isNotEmpty() && agreed) { Text(title) }
+    val permission = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        result = if (VpnService.prepare(c) == null) "Permission granted. Apply to start." else "VPN permission required."
     }
-    if (setup) {
-        action("Save code", "setup", code == confirm && code.length >= 10)
-        return
+    val notifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+        result = if (it) "Notifications allowed" else "Alerts unavailable"
     }
-    if (section == "code") {
-        action("Verify code", "check")
-        return
+    @Composable fun ask(label: String, key: String, allowed: Boolean = true) {
+        Action({ title = label; operation = key },enabled = allowed && !busy) { Text(label) }
     }
-    if (!guard.available) {
-        Text("Policies require a personally signed release or development Device Owner build. No provisioning from this screen.")
-        return
-    }
-    if (section == "recovery") {
-        action("Emergency unlock · remove all policies", "recover")
-        return
-    }
-    if (guard.gamesManaged) action("Approve today’s reduced workload", "approve")
-    Text("Select only nonessential Play installs. Never select a school, communication or recovery tool. Other apps stay available. Review new installs here.")
-    @Composable fun option(text: String, checked: Boolean, update: (Boolean) -> Unit) {
+    @Composable fun toggle(label: String, checked: Boolean, change: (Boolean)->Unit) {
         Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-            Checkbox(checked, update)
-            Text(text)
+            Checkbox(checked,change); Text(label)
         }
     }
-    for ((key, title) in games + sources) {
-        if (guard.installed(key) || key in choices) {
-            option(title + if (key in sources) " · always restricted" else " · daily limit", key in choices) {
-                choices = if (it) choices + key else choices - key
+    @Composable fun settings(label: String, intent: String) {
+        Action({ runCatching { c.startActivity(Intent(intent)) }.onFailure { result = "Find $label in Android Settings." } }) { Text(label) }
+    }
+    if (result.isNotBlank()) Text(result)
+    if (section == "code") {
+        if (!g.configured) ask("Create administrator code","setup") else {
+            ask("Verify administrator code","check")
+            ask("Change administrator code","rotate")
+        }
+    } else if (section == "recovery") {
+        if (g.configured) ask("Authorized recovery · remove all restrictions","recover")
+        else Text("No administrator configured")
+    } else {
+        Text("SETUP   /   $step of 6")
+        when (step) {
+            1 -> {
+                Text("Standard needs no reset. Android can stop or uninstall System, disconnect VPN or revoke access. Managed requires a personally signed owner installation. Recover first to leave Managed.")
+                Action({ managed = false; vpn = true },enabled = !g.managedMode) { Text("Standard") }
+                Action({ managed = true; vpn = false },enabled = g.available) { Text("Managed") }
+                Text(if (managed) "Managed selected" else "Standard selected")
+            }
+            2 -> SecurityPanel("code")
+            3 -> {
+                Text("DNS only. CleanBrowsing receives domain queries over TLS. No HTTPS inspection. Encrypted browser DNS and direct addresses may bypass filtering. Use Automatic Private DNS in Standard. Only one VPN can run.")
+                if (managed) toggle("Managed DNS, Chrome and VPN settings locks",dns) { dns = it }
+                toggle("DNS-only VPN · restart when permitted",vpn) { vpn = it }
+                if (vpn) {
+                    Action({
+                        val intent = VpnService.prepare(c)
+                        if (intent == null) result = "VPN permission granted" else permission.launch(intent)
+                    }) { Text("Grant Android VPN permission") }
+                    if (managed) toggle("Always-on VPN without lockdown",pin) { pin = it }
+                }
+                Text(host)
+                Action({host = if (host == FAMILY) ADULT else FAMILY}) { Text("Switch Family (recommended) / Adult") }
+                if (android.os.Build.VERSION.SDK_INT >= 33) Action({notifications.launch(android.Manifest.permission.POST_NOTIFICATIONS)}) { Text("Allow protection alerts") }
+            }
+            4 -> {
+                Text("Select restricted and entertainment apps. Tap to cycle. Daily shares 30 minutes after daytime quests. Always stays blocked. Only reviewed nonessential apps are listed. Never select school, contact or recovery tools.")
+                val apps = catalog.filterKeys { g.installed(it) || it in daily || it in permanent }
+                if (apps.isEmpty()) Text("No eligible installed apps")
+                apps.forEach { (pkg,label) ->
+                    Action({
+                        when(pkg) {
+                            in permanent -> { permanent -= pkg; daily += pkg }
+                            in daily -> daily -= pkg
+                            else -> permanent += pkg
+                        }
+                    }) { Text(label + when(pkg) { in permanent -> " · Always blocked"; in daily -> " · Daily"; else -> " · Permitted" }) }
+                }
+            }
+            5 -> {
+                Text("For app limits enable System in Accessibility and Usage access. Foreground package events measure shared time and return blocked apps to Home. No messages or screen contents are read.")
+                settings("Accessibility",Settings.ACTION_ACCESSIBILITY_SETTINGS)
+                settings("Usage access",Settings.ACTION_USAGE_ACCESS_SETTINGS)
+                if (managed && android.os.Build.VERSION.SDK_INT >= 31) settings("Alarms & reminders",Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM)
+                Text("Filter · ${if (vpn || managed && dns) host else "off"}\nAlways · ${permanent.map { catalog[it] }}\nDaily · ${daily.map { catalog[it] }}")
+                toggle("I authorize these nonessential selections and current school and exam commitments. I understand connectivity can be affected.",consent) { consent = it }
+                ask("Apply " + if (managed) "Managed" else "Standard", if (managed) "apply" else "standard",consent)
+            }
+            6 -> {
+                Text("Check VPN and resolver above. Test a selected app, verify calls and school apps, then test offline recovery. Reapply after recovery.")
+                Action({ scope.launch { g.reconcile(); FilterVpn.ensure(c,true); result = g.report()["Policy integrity"].orEmpty() } }) { Text("Verify protection") }
+                if (g.available && g.managedMode && !g.strict) {
+                    ask("I verified a real restriction · run recovery drill","drill")
+                    if (g.drill && BuildConfig.BUILD_TYPE == "release") {
+                        Text("Strict blocks safe boot, Settings reset, date changes, app control and uninstall. Keep the recovery code offline.")
+                        ask("I tested recovery on this phone and consent to strict mode","strict")
+                    }
+                }
             }
         }
+        Row {
+            if (step > 1) Action({ step--; consent = false }) { Text("Back") }
+            if (step < 6) Action({ step++; consent = false },enabled = !busy) { Text("Next") }
+        }
+        if (g.gamesManaged) ask("Approve today’s reduced workload","approve")
     }
-    option("Managed DNS, VPN settings lock and Chrome filtering", family) { family = it }
-    if (family) {
-        Text(host)
-        Action({ host = if (host == FAMILY) ADULT else FAMILY }) { Text("Switch Family / Adult filter") }
-    }
-    Text("Start with Automatic or CleanBrowsing Private DNS and unmanaged Chrome. Recovery restores Automatic. DNS may interrupt connectivity. Chrome settings do not cover other apps. Games need exact alarm access.")
-    option("I approve the current school and exam schedule. None of these apps are essential for contact, school or recovery. I have recovery access and consent", consent) { consent = it }
-    action("Apply selected policies", "apply", consent)
-    option("I verified managed DNS or a selected suspension on this physical device. Remove all restrictions to test recovery.", drill) { drill = it }
-    action("Run recovery drill", "drill", drill)
-    if (guard.drill && !guard.strict && BuildConfig.BUILD_TYPE != "candidate") {
-        Text("Strict mode blocks Settings reset, safe boot, date changes, app control and uninstall. Recovery requires this code. Hardware recovery remains possible.")
-        option("I tested recovery and essential apps on this physical phone and explicitly consent to strict mode", strict) { strict = it }
-        action("Enable strict mode", "strict", strict)
+    if (operation.isEmpty()) return
+    Dialog({ if (!busy) operation = "" },properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn)) {
+        var code by remember { mutableStateOf("") }
+        var next by remember { mutableStateOf("") }
+        var repeat by remember { mutableStateOf("") }
+        LaunchedEffect(operation) { delay(90000); if (!busy) operation = "" }
+        Column(Modifier.background(Color.Black).verticalScroll(rememberScrollState())) {
+            Window {
+                Text("SYSTEM WARNING",color = MaterialTheme.colorScheme.primary)
+                Text(title)
+                @Composable fun secret(label: String, value: String, update: (String)->Unit) {
+                    OutlinedTextField(value,{update(it.take(128))},label={Text(label)},singleLine=true,
+                        visualTransformation=PasswordVisualTransformation(),enabled=!busy,
+                        keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Password,autoCorrectEnabled=false))
+                }
+                if (operation != "setup") secret("Administrator code",code) { code = it }
+                val changing = operation in listOf("setup","rotate")
+                if (changing) {
+                    Text("Trusted person only · 10–128 characters. Keep a private backup. No master code.")
+                    secret("New code",next) { next = it }
+                    secret("Repeat",repeat) { repeat = it }
+                }
+                Action({
+                    busy = true
+                    val key = operation
+                    val input = code.toCharArray()
+                    val replacement = next.toCharArray()
+                    code = ""; next = ""; repeat = ""
+                    scope.launch {
+                        try {
+                            result = if (key == "setup") g.setup(replacement)
+                            else g.request(input,key,permanent + daily,dns,true,host,daily,vpn,pin && vpn && managed,replacement)
+                        } finally { input.fill(' '); replacement.fill(' '); busy = false; operation = ""; consent = false }
+                    }
+                },enabled = !busy && (operation == "setup" || code.isNotEmpty()) &&
+                    (!changing || next.length >= 10 && next == repeat)) { Text("AUTHORIZE") }
+                Action({operation = ""},enabled = !busy) { Text("CANCEL") }
+            }
+        }
     }
 }

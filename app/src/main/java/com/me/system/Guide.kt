@@ -48,7 +48,7 @@ fun Guide(day: Day, dao: Journal, pause: () -> Unit) {
         Text(move.name, fontSize = 23.sp)
         Text("Set ${moves.take(current).count { it == move } + 1}/${move.rounds} · ${move.goal} ${move.unit}")
         Text(move.cue, Modifier.padding(vertical = 12.dp))
-        if (move.unit == "sec" || move.unit == "min")
+        if (move.unit.startsWith("sec") || move.unit == "min")
             Clock("Practice", move.goal * if (move.unit == "min") 60 else 1)
         Step("Actual ${move.unit}", count, move.goal) { count = it }
         TextButton({ count = move.goal }) { Text("I completed all ${move.goal} ${move.unit}") }
@@ -74,7 +74,7 @@ fun Objectives(d: Day, select: (Int) -> Unit) {
         Label("QUEST INFORMATION")
         Text(d.phase + "  /  " + when {
             d.mode > 0 -> modes[d.mode]
-            d.strength -> "Build strength"
+            d.strength -> if (d.routine == 2) "Workout B" else "Workout A"
             d.moves().isEmpty() -> "Restore"
             else -> "Move freely"
         }, Modifier.padding(vertical = 10.dp), fontSize = 21.sp)

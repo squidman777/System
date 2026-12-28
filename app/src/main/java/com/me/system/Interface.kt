@@ -40,6 +40,8 @@ fun SystemApp(prefs: SharedPreferences, storage: String, opened: String?) {
     var bright by remember { mutableStateOf(prefs.getBoolean("bright", false)) }
     var reduced by remember { mutableStateOf(prefs.getBoolean("reduced", false)) }
     var name by remember { mutableStateOf(prefs.getString("name", "").orEmpty()) }
+    val restricted by AppWatch.restriction.collectAsState()
+    LaunchedEffect(restricted) { if (restricted.isNotEmpty()) page = Destination.Quests }
     val context = LocalContext.current
     val journal = remember { context.db().journal() }
     val rows by remember { journal.watch() }.collectAsState(initial = emptyList())
@@ -51,6 +53,7 @@ fun SystemApp(prefs: SharedPreferences, storage: String, opened: String?) {
         }
     }
     val day = rows.firstOrNull { it.date == today }
+    LaunchedEffect(day?.date,day?.mask,day?.mode) { if (day != null) Guard(context).reconcile() }
     LaunchedEffect(rows, today, opened) {
         if (opened != null && day == null) {
             val past = journal.all()
@@ -365,7 +368,12 @@ private fun Quests(d: Day?, dao: Journal, rows: List<Day>, p: SharedPreferences)
     }
     val next = areas.indices.firstOrNull { !d.done(it) && !d.excused(it) }
     var showReview by remember(d.date) { mutableStateOf(d.review.isNotEmpty() && p.getLong("seen", -1) != d.date) }
-    if (d.review.isNotEmpty()) SystemNotice("Weekly evaluation · training adjustment", d.review, showReview) {
+    val blocked by AppWatch.restriction.collectAsState()
+    if (blocked.isNotEmpty()) SystemNotice("ACCESS RESTRICTED",
+        "$blocked  ·  Daytime objectives ${(0..4).count { d.done(it) || d.excused(it) }}/5",true) {
+        AppWatch.restriction.value = ""
+    }
+    if (d.review.isNotEmpty()) SystemNotice("Weekly Evolution · training adjustment", d.review, showReview) {
         showReview = false
         p.edit { putLong("seen", d.date) }; notice = "Evaluation saved in History"
     }

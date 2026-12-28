@@ -22,7 +22,7 @@ interface InstallationDao {
     suspend fun read(): Installation
 }
 
-@Database(entities = [Installation::class, Day::class], version = 3, autoMigrations = [androidx.room.AutoMigration(from = 1, to = 2), androidx.room.AutoMigration(from = 2, to = 3)])
+@Database(entities = [Installation::class, Day::class], version = 4, autoMigrations = [androidx.room.AutoMigration(from = 3, to = 4), androidx.room.AutoMigration(from = 1, to = 2), androidx.room.AutoMigration(from = 2, to = 3)])
 abstract class SystemDatabase : RoomDatabase() {
     abstract fun installation(): InstallationDao
     abstract fun journal(): Journal
