@@ -111,10 +111,10 @@ fun SecurityPanel(section: String) {
         Text(host)
         Action({ host = if (host == FAMILY) ADULT else FAMILY }) { Text("Switch Family / Adult filter") }
     }
-    Text("Start with automatic Private DNS and no existing Chrome policies. DNS may interrupt connectivity. Chrome settings do not cover other apps. Games need exact alarm access.")
+    Text("Start with Automatic or CleanBrowsing Private DNS and unmanaged Chrome. Recovery restores Automatic. DNS may interrupt connectivity. Chrome settings do not cover other apps. Games need exact alarm access.")
     option("I approve the current school and exam schedule. None of these apps are essential for contact, school or recovery. I have recovery access and consent", consent) { consent = it }
     action("Apply selected policies", "apply", consent)
-    option("I verified a selected game is suspended on this physical device. Remove all restrictions to test recovery.", drill) { drill = it }
+    option("I verified managed DNS or a selected suspension on this physical device. Remove all restrictions to test recovery.", drill) { drill = it }
     action("Run recovery drill", "drill", drill)
     if (guard.drill && !guard.strict && BuildConfig.BUILD_TYPE != "candidate") {
         Text("Strict mode blocks Settings reset, safe boot, date changes, app control and uninstall. Recovery requires this code. Hardware recovery remains possible.")

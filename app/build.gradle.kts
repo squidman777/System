@@ -9,16 +9,23 @@ plugins {
 android {
     namespace = "com.me.system"
     compileSdk = 36
+    testBuildType = "development"
     defaultConfig {
         applicationId = "com.me.system"
         minSdk = 30
         targetSdk = 36
-        versionCode = 4
-        versionName = "0.9.1-rc2"
+        testInstrumentationRunner = "com.me.system.OwnerProbe"
+        versionCode = 5
+        versionName = "0.9.2-rc3"
     }
     buildTypes {
         create("development") {
+            // CI-only signature for disposable emulator tests. Local development stays unsigned.
             initWith(getByName("release"))
+            if (providers.gradleProperty("emulatorProbe").orNull == "true") {
+                applicationIdSuffix = ".probe"
+                signingConfig = signingConfigs.getByName("debug")
+            }
             matchingFallbacks += "release"
         }
         create("candidate") {

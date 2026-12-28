@@ -12,3 +12,7 @@ local.properties
 *.db*
 key.properties
 screens/
+*.pfx
+*.pem
+*.key
+*.pk8

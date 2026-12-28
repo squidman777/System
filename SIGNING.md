@@ -24,7 +24,9 @@ openssl dgst -sha256 system-debug.cer | awk '{print $NF}' | gh variable set SYST
 
 4. Once merged, choose Actions → Android → Run workflow → main. Download **System-debug-stable** after success. Repeat on the next update. Check both summaries show the same fingerprint and install with `adb install -r System-debug.apk`. Verify the saved name and date survive. No stable artifact is produced for PRs.
 
-## RC2 · permanent private signing
+## RC3 · permanent private signing
+
+For the tested offline signing kit and enrollment instructions use [RC3.md](RC3.md). The Android Studio method below remains available. For an existing personal key reuse the original alias.
 
 Use Android Studio on a computer you trust. Download the project and open its folder. Choose Build → Generate Signed Bundle / APK → APK → Create new. Store the keystore outside the repository. Choose a unique alias, a strong password, a long validity period and make two secure offline backups. Keep the alias and password in your password manager. Do not use the debug key for managed builds.
 
