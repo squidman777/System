@@ -121,14 +121,14 @@ class FilterVpn : VpnService() {
         val v4 = cm.getLinkProperties(net)?.linkAddresses?.any { it.address is Inet4Address } == true
         val direct = DnsWire.endpoints(provider).sortedBy { (':' in it) == v4 }
         val failures = mutableSetOf<String>()
-        for (ip in listOf("") + direct) {
+        for (ip in direct.take(2) + "" + direct.drop(2)) {
             if (net != path || provider != host || current !== this) break
             try {
-                val reply = if (ip.isEmpty()) https(net,provider,q) else Socket().use { raw ->
-                    check(protect(raw))
-                    net.bindSocket(raw)
-                    raw.soTimeout = 3500
-                    raw.connect(InetSocketAddress(InetAddress.getByName(ip),853),2200)
+                val reply = if (ip.isEmpty()) https(net,provider,q) else net.socketFactory.createSocket().use { raw ->
+                    // The Network factory binds an initialized fd to the underlying
+                    // transport. Provider IPs are outside the two virtual DNS routes.
+                    raw.soTimeout = 4500
+                    raw.connect(InetSocketAddress(InetAddress.getByName(ip),853),3000)
                     val factory = SSLSocketFactory.getDefault() as SSLSocketFactory
                     (factory.createSocket(raw,provider,853,true) as SSLSocket).use { tls ->
                         tls.sslParameters = tls.sslParameters.apply {
@@ -152,7 +152,7 @@ class FilterVpn : VpnService() {
                 failures.add("DNS error")
             } catch (error: Exception) {
                 // Never include the query, URL, IP or exception text in diagnostics.
-                failures.add((if (ip.isEmpty()) "HTTPS " else "TLS ") + error.javaClass.simpleName)
+                failures.add((if (ip.isEmpty()) "HTTPS " else "TLS ") + error.javaClass.simpleName + "@" + error.stackTrace.firstOrNull { it.className == FilterVpn::class.java.name }?.lineNumber)
             }
         }
         if (net == path && provider == host && current === this) failed(failures.joinToString())

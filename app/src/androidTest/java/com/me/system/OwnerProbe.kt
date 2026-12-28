@@ -48,7 +48,7 @@ class OwnerProbe : Instrumentation() {
             }
             val answers = listOf(DnsWire.V4,DnsWire.V6).map { ip ->
                 java.net.DatagramSocket().use { socket ->
-                    socket.soTimeout = 30000
+                    socket.soTimeout = 50000
                     val q = DnsWire.probe
                     socket.send(java.net.DatagramPacket(q,q.size,java.net.InetAddress.getByName(ip),53))
                     val a = java.net.DatagramPacket(ByteArray(4096),4096)
