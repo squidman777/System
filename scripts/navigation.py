@@ -57,7 +57,7 @@ def find(label, checkable=False, scroll=False):
 
 
 def tap(label):
-    press(find(label, scroll=label in ["Log set  /  Next", "I completed all 5 min", "Build information", "Complete objective"]))
+    press(find(label, scroll=label in ["Log set  /  Next", "I completed all 5 min", "About", "Complete objective"]))
 
 
 def press(node):
@@ -82,12 +82,14 @@ start()
 assert find("Accept Quest").get("enabled") == "true"
 capture("daily-quests", "QUEST INFORMATION")
 for tab, marker in [("Status", "Name not set"), ("History", "No records yet"),
-                    ("Settings", "Protection center")]:
+                    ("Settings", "My plan")]:
     tap(tab)
     capture(tab.lower(), marker)
     if tab == "Settings":
-        tap("Protection center")
+        tap("Protection")
         capture("absolute-lock", "ABSOLUTE LOCK")
+        adb("shell", "input", "keyevent", "BACK")
+        find("My plan")
     adb("shell", "input", "keyevent", "BACK")
     find("Daily Quests")
 
@@ -107,8 +109,8 @@ start()
 tap("Settings")
 tap("Appearance")
 assert find("Reduce motion", checkable=True, scroll=True).get("checked") == "true"
-tap("Appearance")
-tap("Build information")
+tap("‹  Appearance")
+tap("About")
 find("Local storage ready", scroll=True)
 tap("Quests")
 press(find("Spend two minutes starting an academic task you’ve avoided.", scroll=True))
