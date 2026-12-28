@@ -6,6 +6,7 @@ import android.os.*
 import android.provider.Settings
 import android.view.accessibility.AccessibilityNodeInfo
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -26,6 +27,7 @@ object Gate {
     private const val WAIT = 15 * 60 * 1000L
     private const val PASS = 5 * 60 * 1000L
     private var last = 0L
+    @Volatile var showing = false
     private fun p(c: Context) = c.getSharedPreferences("gate", Context.MODE_PRIVATE)
     private fun boot(c: Context) = Settings.Global.getInt(c.contentResolver, Settings.Global.BOOT_COUNT, -1)
     private val now get() = SystemClock.elapsedRealtime()
@@ -70,13 +72,24 @@ object Gate {
         last = now
         if (mode == TEST) s.alert("Gate test: System $page page detected.", 61)
         else if (!passed(s)) {
-            s.performGlobalAction(AccessibilityService.GLOBAL_ACTION_HOME)
-            s.startActivity(Intent(s, GateActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            s.startActivity(Intent(s, GateActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP))
+            // If Android does not show the code screen, leave the page as before.
+            Handler(Looper.getMainLooper()).postDelayed({
+                if (!showing) s.performGlobalAction(AccessibilityService.GLOBAL_ACTION_HOME)
+            }, 1500)
         }
     }
 }
 
 class GateActivity : ComponentActivity() {
+    override fun onStart() { super.onStart(); Gate.showing = true }
+    override fun onStop() { Gate.showing = false; super.onStop() }
+    private fun leave() {
+        startActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        finish()
+    }
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
@@ -85,6 +98,7 @@ class GateActivity : ComponentActivity() {
                 var note by remember { mutableStateOf("") }
                 var tick by remember { mutableIntStateOf(0) }
                 val scope = rememberCoroutineScope()
+                BackHandler { leave() }
                 LaunchedEffect(Unit) { while (true) { delay(1000); tick++ } }
                 val mode = remember(tick) { Gate.mode(this) }
                 val open = remember(tick) { Gate.passed(this) }
@@ -113,7 +127,7 @@ class GateActivity : ComponentActivity() {
                         Button({ Gate.setMode(this@GateActivity, Gate.TEST) }) { Text("Test detection only") }
                     if (open && mode != Gate.OFF) Button({ Gate.setMode(this@GateActivity, Gate.OFF) }) { Text("Turn gate off") }
                     Text(note, color = Color.White)
-                    OutlinedButton({ finish() }) { Text("Go back") }
+                    OutlinedButton({ leave() }) { Text("Go back") }
                 }
             }
         }
