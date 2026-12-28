@@ -54,6 +54,7 @@ class Guard(private val c: Context) {
     private val boot get() = Settings.Global.getInt(c.contentResolver, Settings.Global.BOOT_COUNT, -1)
     private val now get() = SystemClock.elapsedRealtime()
     private val today get() = LocalDate.now().toEpochDay()
+    init { MyPlan.load(c.getSharedPreferences("appearance", Context.MODE_PRIVATE)) }
     val adminActive get() = device.isAdminActive(admin)
     val adminInterrupted get() = !adminActive && p.getBoolean("adminExpected",false)
     val vpnInterrupted get() = local && !managedMode && p.getBoolean("vpnInterrupted",false)

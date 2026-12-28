@@ -59,5 +59,4 @@ fun Protection(compact: Boolean = false) {
         report.forEach { (k,v) -> Text("$k  /  $v") }
         Text("Check chrome://policy in managed Chrome. YouTube app settings are separate.")
     }
-    SecurityPanel("recovery")
 }

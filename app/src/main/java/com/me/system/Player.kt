@@ -149,6 +149,7 @@ fun rank(xp: Int) = "EDCBAS"[(xp / 1200).coerceIn(0, 5)]
 
 fun Day.mission(i: Int): String {
     if (mode >= 2 && i in 1..4) return "Health pause. Rest today. No task required."
+    MyPlan.task(date, i)?.let { return it }
     val conversation = listOf(
         listOf("Greet someone warmly", "Speak clearly", "Use comfortable eye contact", "Listen without interrupting", "Ask a thoughtful question"),
         listOf("Start a conversation", "Share an opinion calmly", "Make a direct polite request", "Set a healthy boundary", "Disagree respectfully"),

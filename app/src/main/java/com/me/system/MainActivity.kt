@@ -26,6 +26,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        MyPlan.load(getSharedPreferences("appearance", MODE_PRIVATE))
         setContent {
             LaunchedEffect(Unit) { Guard(this@MainActivity).reconcile() }
             var status by remember { mutableIntStateOf(R.string.loading) }

@@ -19,7 +19,7 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-/** Best-effort speed bump on System's own administrator and VPN pages. Screen text is never stored. */
+/** Best-effort speed bump on System's own administrator, VPN and accessibility pages. Screen text is never stored. */
 object Gate {
     const val OFF = 0
     const val TEST = 1
@@ -59,6 +59,7 @@ object Gate {
         val named = all.any { it == label }
         return when {
             has("deactivation step before uninstall") -> "administrator"
+            has("Checks the foreground app for chosen limits") -> "accessibility"
             named && pkg == "com.android.vpndialogs" -> "VPN"
             named && has("VPN") && (has("always-on") || has("forget") || has("disconnect")) -> "VPN"
             else -> null

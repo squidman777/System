@@ -4,6 +4,7 @@ data class Move(val name: String, val goal: Int, val unit: String, val cue: Stri
 
 fun Day.moves(): List<Move> = when {
     mode > 0 || (number - 1) % 7 >= 5 -> emptyList()
+    MyPlan.moves(date).isNotEmpty() -> MyPlan.moves(date)
     !strength -> listOf(
         Move("Easy walk", 15, "min", "Walk at a pace that lets you talk.", 1),
         Move("Gentle mobility", 2, "min", "Roll shoulders and circle ankles slowly within comfort.", 1))

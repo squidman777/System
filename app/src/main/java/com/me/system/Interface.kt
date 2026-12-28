@@ -88,37 +88,10 @@ fun SystemApp(prefs: SharedPreferences, storage: String, opened: String?) {
                                 Destination.Status -> Status(name, rows)
                                 Destination.Quests -> Quests(day, journal, rows, prefs)
                                 Destination.History -> History(rows)
-                                Destination.Settings -> {
-                                    Section("Protection center") { Protection() }
-                                    Section("Trusted-person authorization") { SecurityPanel("code") }
-                                    Section("Recovery") { SecurityPanel("recovery") }
-                                    Section("Player profile") {
-                                    OutlinedTextField(name, {
-                                        name = it.take(32)
-                                        prefs.edit { putString("name", name) }
-                                    }, Modifier.fillMaxWidth(), label = { Text("Player name") }, singleLine = true)
-                                    Profile(prefs, day, journal, true)
-                                    }
-                                    Section("Training and study") { Profile(prefs, day, journal, false) }
-                                    Section("Appearance") {
-                                    Window {
-                                        Toggle("Brighter accents", bright) {
-                                            bright = it
-                                            prefs.edit { putBoolean("bright", it) }
-                                        }
-                                        HorizontalDivider(color = Line)
-                                        Toggle("Reduce motion", reduced) {
-                                            reduced = it
-                                            prefs.edit { putBoolean("reduced", it) }
-                                        }
-                                    }
-                                    }
-                                    Section("Build information") {
-                                    Text("System ${BuildConfig.VERSION_NAME} · ${BuildConfig.BUILD_TYPE}")
-                                    Text(storage, color = Muted)
-                                    opened?.let { Text(it, color = Muted) }
-                                    }
-                                }
+                                Destination.Settings -> SettingsScreen(prefs, day, journal, storage, opened,
+                                    name, { name = it.take(32); prefs.edit { putString("name", name) } },
+                                    bright, { bright = it; prefs.edit { putBoolean("bright", it) } },
+                                    reduced, { reduced = it; prefs.edit { putBoolean("reduced", it) } })
                             }
                         }
                     }
@@ -202,7 +175,7 @@ internal fun Window(content: @Composable ColumnScope.() -> Unit) {
 }
 
 @Composable
-private fun Toggle(title: String, value: Boolean, update: (Boolean) -> Unit) {
+internal fun Toggle(title: String, value: Boolean, update: (Boolean) -> Unit) {
     Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).toggleable(value, role = Role.Switch, onValueChange = update),
         verticalAlignment = Alignment.CenterVertically) {
         Text(title, Modifier.weight(1f))
@@ -229,7 +202,7 @@ internal fun SharedPreferences.plan(): Plan {
 }
 
 @Composable
-private fun Profile(p: SharedPreferences, day: Day?, journal: Journal, player: Boolean) {
+internal fun Profile(p: SharedPreferences, day: Day?, journal: Journal, player: Boolean) {
     val scope = rememberCoroutineScope()
     if (!player) {
     Text("Beginner · no equipment. Profile changes apply to the next assignment. Health pauses apply immediately.", color = Muted)
