@@ -39,6 +39,7 @@ class AppWatch : AccessibilityService() {
     override fun onAccessibilityEvent(e: AccessibilityEvent) {
         if (e.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
         val pkg = e.packageName?.toString()
+        if (pkg != null) scope.launch { delay(400); Gate.check(this@AppWatch, pkg) }
         transition(pkg?.takeIf { it in guard.selected })
     }
     private fun settle() {

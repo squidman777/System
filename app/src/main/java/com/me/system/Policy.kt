@@ -201,6 +201,10 @@ class Guard(private val c: Context) {
         return false
     }
 
+    suspend fun pass(input: CharArray): Boolean = withContext(worker) {
+        try { configured && authorize(input) } finally { input.fill(' ') }
+    }
+
     suspend fun setup(input: CharArray): String = withContext(worker) {
         try {
             if (configured || input.size !in 10..128 || input.all { it.isWhitespace() }) return@withContext "Use 10–128 characters for initial setup."

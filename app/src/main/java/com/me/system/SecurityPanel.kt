@@ -85,6 +85,7 @@ fun SecurityPanel(section: String) {
         }) { Text("Restore VPN permission") }
         ask("Reconnect filtering VPN","reconnect")
         if (g.local) ask("Disconnect filtering VPN","disconnect")
+        Action({ c.startActivity(Intent(c,GateActivity::class.java)) }) { Text("Settings page gate") }
     } else if (section == "code") {
         if (!g.configured) ask("Create administrator code","setup") else {
             ask("Verify administrator code","check")
