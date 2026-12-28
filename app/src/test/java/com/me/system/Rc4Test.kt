@@ -85,6 +85,9 @@ class Rc4Test {
             DnsWire.put(b,h+2,443)
             assertNull(DnsWire.query(b))
         }
+        assertEquals("https://doh.cleanbrowsing.org/doh/family-filter/",DnsWire.https(FAMILY))
+        assertEquals("https://doh.cleanbrowsing.org/doh/adult-filter/",DnsWire.https(ADULT))
+        assertTrue(runCatching { DnsWire.https("other") }.isFailure)
         assertTrue(DnsWire.endpoints(FAMILY).intersect(DnsWire.endpoints(ADULT).toSet()).isEmpty())
         assertTrue(runCatching { DnsWire.endpoints("other") }.isFailure)
     }

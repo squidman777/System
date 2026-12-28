@@ -81,18 +81,50 @@ class FilterVpn : VpnService() {
         setUnderlyingNetworks(arrayOf(net))
         pool.execute { resolve(DnsWire.probe) }
     }
-    private fun failed() {
-        if (!health.startsWith("Degraded")) alert("Resolver unavailable. Check network and TCP port 853.",46)
-        health = "Degraded · resolver unavailable"
+    // Bind HTTPS to the physical network. Only the fixed resolver name is bootstrapped
+    // there. The requested name is carried inside the TLS-protected DNS message.
+    private fun https(net: Network, provider: String, query: ByteArray): ByteArray {
+        val connection = net.openConnection(URL(DnsWire.https(provider)),java.net.Proxy.NO_PROXY) as HttpsURLConnection
+        try {
+            connection.instanceFollowRedirects = false
+            connection.useCaches = false
+            connection.connectTimeout = 4500
+            connection.readTimeout = 5000
+            connection.requestMethod = "POST"
+            connection.doOutput = true
+            connection.setRequestProperty("Content-Type","application/dns-message")
+            connection.setRequestProperty("Accept","application/dns-message")
+            connection.setFixedLengthStreamingMode(query.size)
+            connection.outputStream.use { it.write(query) }
+            check(connection.responseCode == 200 && connection.contentType?.substringBefore(';') == "application/dns-message")
+            return connection.inputStream.use { stream ->
+                val data = ByteArray(4041)
+                var size = 0
+                while (size < data.size) {
+                    val n = stream.read(data,size,data.size-size)
+                    if (n < 0) break
+                    size += n
+                }
+                require(size in 12..4040)
+                data.copyOf(size)
+            }
+        } finally { connection.disconnect() }
+    }
+
+    private fun failed(reason: String = "network") {
+        if (!health.startsWith("Degraded")) alert("Resolver unavailable. Check network and TCP 443/853.",46)
+        health = "Degraded · resolver unavailable ($reason)"
     }
     private fun resolve(q: ByteArray): ByteArray? {
         val net = path ?: return null
         val provider = host
         val v4 = cm.getLinkProperties(net)?.linkAddresses?.any { it.address is Inet4Address } == true
-        for (ip in DnsWire.endpoints(provider).sortedBy { (':' in it) == v4 }) {
+        val direct = DnsWire.endpoints(provider).sortedBy { (':' in it) == v4 }
+        val failures = mutableSetOf<String>()
+        for (ip in listOf("") + direct) {
             if (net != path || provider != host || current !== this) break
             try {
-                val reply = Socket().use { raw ->
+                val reply = if (ip.isEmpty()) https(net,provider,q) else Socket().use { raw ->
                     check(protect(raw))
                     net.bindSocket(raw)
                     raw.soTimeout = 3500
@@ -113,13 +145,17 @@ class FilterVpn : VpnService() {
                 }
                 if (net != path || provider != host || current !== this) break
                 if (DnsWire.valid(q,reply) && reply[3].toInt() and 15 != 2) {
-                    health = "VPN connected · encrypted resolver answered · filtering unverified"
+                    health = "VPN connected · " + (if (ip.isEmpty()) "DoH" else "DoT") + " answered · filtering unverified"
                     getSystemService(NotificationManager::class.java).cancel(46)
                     return reply
                 }
-            } catch (_: Exception) { /* Try only addresses of this same provider. */ }
+                failures.add("DNS error")
+            } catch (error: Exception) {
+                // Never include the query, URL, IP or exception text in diagnostics.
+                failures.add((if (ip.isEmpty()) "HTTPS " else "TLS ") + error.javaClass.simpleName)
+            }
         }
-        if (net == path && provider == host && current === this) failed()
+        if (net == path && provider == host && current === this) failed(failures.joinToString())
         return null
     }
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {

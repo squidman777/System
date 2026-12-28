@@ -15,6 +15,7 @@ adb shell pm grant com.me.system.probe android.permission.POST_NOTIFICATIONS
 standard=$(adb shell am instrument -w -e standard true com.me.system.probe.test/com.me.system.OwnerProbe)
 printf '%s\n' "$standard"
 if ! grep -q 'ownerResult=PASS' <<< "$standard"; then
+  echo "::error::$(grep 'vpnResult=' <<< "$standard" || true)"
   echo "::error::Standard probe $(grep -E 'failure=|shortMsg=|Error=' <<< "$standard" |head -1)"
   exit 1
 fi

@@ -46,3 +46,5 @@ All five local variants passed 21 tests each, no skips, with two plugin version 
 
 ## RC4 · integration candidate
 Standard DNS-only VPN, foreground limits, authorization wizard, owner integration, and alternating workouts are implemented. Room 1 → 4 migration SQL passed locally. CI runs the Android 16 Standard tunnel probe, navigation and temporary owner checks. See RC4_PROTECTION_REPORT.md for acceptance gates. No Realme tests, enrollment or permanent signing have been performed. Do not rely on protection until device checks pass.
+
+The first RC4 AVD run 52228928073 reported SERVFAIL on both virtual DNS routes despite passing transport checks. Added same-profile HTTPS upstream and made valid positive answers mandatory for both routes. Local suite passed 26 tests per variant and the signing tool passed with a disposable identity. Physical proof remains pending.

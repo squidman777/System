@@ -5,6 +5,11 @@ object DnsWire {
     const val V4 = "10.111.222.2"
     const val V6 = "fd77:5a11::2"
     val probe = byteArrayOf(42,17,1,0,0,1,0,0,0,0,0,0,7,101,120,97,109,112,108,101,3,111,114,103,0,0,1,0,1)
+    fun https(host: String) = when (host) {
+        FAMILY -> "https://doh.cleanbrowsing.org/doh/family-filter/"
+        ADULT -> "https://doh.cleanbrowsing.org/doh/adult-filter/"
+        else -> error("Unknown resolver")
+    }
     fun endpoints(host: String): List<String> = when (host) {
         FAMILY -> listOf("185.228.168.168","185.228.169.168","2a0d:2a00:1::","2a0d:2a00:2::")
         ADULT -> listOf("185.228.168.10","185.228.169.11","2a0d:2a00:1::1","2a0d:2a00:2::1")

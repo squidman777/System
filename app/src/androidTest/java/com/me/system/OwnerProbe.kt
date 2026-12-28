@@ -60,6 +60,7 @@ class OwnerProbe : Instrumentation() {
                 }
             }
             result.putString("vpnResult", "UDP v4/v6 $answers " + FilterVpn.status(c))
+            check(answers.all { it == "example.org answered" })
             check(guard.request("incorrect-input".toCharArray(),"recover").contains("failed"))
             check(guard.local)
             Thread.sleep(1300)
