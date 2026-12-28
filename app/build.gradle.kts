@@ -13,8 +13,8 @@ android {
         applicationId = "com.me.system"
         minSdk = 30
         targetSdk = 36
-        versionCode = 3
-        versionName = "0.9.0-rc1"
+        versionCode = 4
+        versionName = "0.9.1-rc2"
     }
     buildTypes {
         create("development") {
@@ -25,6 +25,10 @@ android {
             initWith(getByName("release"))
             signingConfig = signingConfigs.getByName("debug")
             matchingFallbacks += "release"
+        }
+        create("trial") {
+            initWith(getByName("candidate"))
+            applicationIdSuffix = ".trial"
         }
     }
     buildFeatures { compose = true; buildConfig = true }

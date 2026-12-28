@@ -1,7 +1,13 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <queries>
+        <package android:name="com.reddit.frontpage"/>
+        <package android:name="com.twitter.android"/>
+        <package android:name="org.telegram.messenger"/>
+        <package android:name="com.tumblr"/>
+        <package android:name="com.instagram.android"/>
         <intent>
             <action android:name="android.intent.action.VIEW"/>
             <data android:scheme="https"/>

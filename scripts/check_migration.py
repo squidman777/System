@@ -19,5 +19,12 @@ for entity in new["entities"]:
     assert [(row[1], row[2], bool(row[3])) for row in columns] == [
         (field["columnName"], field["affinity"], field["notNull"]) for field in entity["fields"]]
     assert [row[1] for row in columns if row[5]] == entity["primaryKey"]["columnNames"]
+# An RC1 row with a completed workout and an explicitly excused study day.
+db.execute("INSERT INTO Day VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+           (20000, 1, 0, 0, 0, 0, "", 2, 1, "", 5, 1, 6, 2, 1, 0, "saved", ""))
+sql3 = Path("app/build/generated/ksp/debug/kotlin/com/me/system/SystemDatabase_AutoMigration_2_3_Impl.kt").read_text()
+for command in re.findall(r'connection.execSQL\("([^"]+)"\)', sql3):
+    db.execute(command)
+assert db.execute("SELECT mask, reps, reflection, work, performed FROM Day").fetchone() == (1, 5, "saved", "", -1)
 assert db.execute("PRAGMA integrity_check").fetchone() == ("ok",)
-print("Room 1 to 2 migration SQL preserved installation date, columns and keys")
+print("Room 1 to 2 to 3 migration SQL preserved installation date, columns and keys")
