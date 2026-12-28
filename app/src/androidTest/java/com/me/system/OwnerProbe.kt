@@ -70,6 +70,11 @@ class OwnerProbe : Instrumentation() {
         }
     }
 
+    private fun shell(command: String) {
+        android.os.ParcelFileDescriptor.AutoCloseInputStream(uiAutomation.executeShellCommand(command))
+            .use { it.readBytes() }
+    }
+
     private suspend fun exercise(result: Bundle) {
         val c = targetContext
         check(c.packageName == "com.me.system.probe")
@@ -107,10 +112,15 @@ class OwnerProbe : Instrumentation() {
                 } finally { dpm.clearUserRestriction(admin, flag) }
                 check(!dpm.getUserRestrictions(admin).getBoolean(flag))
             }
+            dpm.setUserControlDisabledPackages(admin,listOf(c.packageName))
+            check(c.packageName in dpm.getUserControlDisabledPackages(admin))
             dpm.setUninstallBlocked(admin, c.packageName, true)
             check(dpm.isUninstallBlocked(admin, c.packageName))
             check(guard.request(code.toCharArray(), "recover").startsWith("Restrictions removed"))
             check(!dpm.isUninstallBlocked(admin, c.packageName))
+            check(c.packageName !in dpm.getUserControlDisabledPackages(admin))
+            check(guard.request(code.toCharArray(),"strict",consent=true).contains("incomplete"))
+            check(!guard.strict)
             val applied = guard.request(code.toCharArray(), "apply", dns = true, consent = true)
             if (guard.family) {
                 check(!applied.contains("incomplete"))
@@ -119,13 +129,37 @@ class OwnerProbe : Instrumentation() {
                 check(guard.report()["Policy integrity"].orEmpty().contains("unlocked"))
                 guard.reconcile(android.content.Intent.ACTION_BOOT_COMPLETED)
                 check(locks.all { dpm.getUserRestrictions(admin).getBoolean(it) })
-                result.putString("dnsResult", "Family host and locks verified; content not tested")
+                check(locks.all { c.getSystemService(UserManager::class.java).hasUserRestriction(it) })
+                check(guard.request(code.toCharArray(),"drill",consent=true).contains("Disconnect"))
+                check(guard.family && !guard.drill)
+                check(!guard.request(code.toCharArray(),"apply",dns=true,consent=true,vpn=true,always=true).contains("incomplete"))
+                check(dpm.getAlwaysOnVpnPackage(admin) == c.packageName)
+                check(!dpm.isAlwaysOnVpnLockdownEnabled(admin))
+                check(android.net.VpnService.prepare(c) == null)
+                repeat(50) { if (!FilterVpn.running()) Thread.sleep(100) }
+                check(FilterVpn.running())
+                check(guard.request(UUID.randomUUID().toString().toCharArray(),"recover").contains("failed"))
+                check(guard.family && locks.all { dpm.getUserRestrictions(admin).getBoolean(it) })
+                try {
+                    shell("cmd connectivity airplane-mode enable")
+                    shell("svc wifi disable")
+                    Thread.sleep(4500)
+                    check(guard.request(code.toCharArray(),"drill",consent=true).startsWith("Recovery readback passed"))
+                    check(!guard.family && !guard.local && !guard.pinned && !guard.strict)
+                    check(dpm.getAlwaysOnVpnPackage(admin) == null)
+                    check(locks.none { dpm.getUserRestrictions(admin).getBoolean(it) })
+                    check(dpm.getGlobalPrivateDnsMode(admin) == DevicePolicyManager.PRIVATE_DNS_MODE_OPPORTUNISTIC)
+                } finally {
+                    shell("cmd connectivity airplane-mode disable")
+                    shell("svc wifi enable")
+                }
+                result.putString("dnsResult", "Family DNS, effective locks, always-on without lockdown, offline recovery passed. Content untested.")
             } else {
                 check(applied.contains("incomplete"))
                 check(locks.none { dpm.getUserRestrictions(admin).getBoolean(it) })
                 check(dpm.setGlobalPrivateDnsModeSpecifiedHost(admin, FAMILY) ==
                     DevicePolicyManager.PRIVATE_DNS_SET_ERROR_HOST_NOT_SERVING)
-                result.putString("dnsResult", "Resolver unreachable on CI; rollback verified")
+                error("Resolver unreachable. Rollback verified but managed acceptance incomplete.")
             }
         } finally {
             guard.request(code.toCharArray(), "recover")

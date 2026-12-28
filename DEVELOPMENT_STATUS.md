@@ -50,3 +50,8 @@ Standard DNS-only VPN, foreground limits, authorization wizard, owner integratio
 The first RC4 AVD run 52228928073 reported SERVFAIL on both virtual DNS routes despite passing transport checks. Added same-profile HTTPS upstream and made valid positive answers mandatory for both routes. Local suite passed 26 tests per variant and the signing tool passed with a disposable identity. Physical proof remains pending.
 
 Run 52230942549 failed the tightened gate with HTTPS timeout and IllegalStateException in the direct TLS path. The direct path now uses the physical Network socket factory instead of protecting an uninitialized socket. Both answer assertions remain mandatory.
+
+## System MAX · physical acceptance pending
+Built on RC4 08ec015, whose corrected DNS probe passed in run 52233063373. Audit found an online recovery gate, unbound recovery evidence, VPN retry state loss, strict configuration drift, and an entertainment alarm crossing midnight. MAX binds the offline drill to the build, signer and policy profile, checks effective restrictions, protects System app controls, and keeps lockdown off. No player or database changes. See MAX_MANAGED.md and the current PR workflow for validation. Personal signing, ownership, Realme DNS and app denial, reboot and recovery remain unverified.
+
+MAX run 52236626926 caught a managed VPN authorization conflict. Android clears ordinary VPN authorizations on DISALLOW_CONFIG_VPN. The managed path now uses the DPM always-on grant with lockdown false. The probe starts without an ordinary grant and requires a live service, policy readback and offline removal.

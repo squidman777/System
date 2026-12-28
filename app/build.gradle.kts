@@ -15,8 +15,8 @@ android {
         minSdk = 30
         targetSdk = 36
         testInstrumentationRunner = "com.me.system.OwnerProbe"
-        versionCode = 6
-        versionName = "0.9.3-rc4"
+        versionCode = 7
+        versionName = "1.0.0-max"
     }
     buildTypes {
         create("development") {

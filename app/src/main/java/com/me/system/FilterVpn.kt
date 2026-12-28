@@ -30,6 +30,7 @@ fun Context.alert(body: String, id: Int = 45) {
 class FilterVpn : VpnService() {
     companion object {
         @Volatile private var current: FilterVpn? = null
+        internal fun running() = current != null
         fun status(c: Context): String {
             val g = Guard(c)
             if (!g.local) return "Inactive"
