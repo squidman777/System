@@ -318,6 +318,10 @@ private fun Quests(d: Day?, dao: Journal, rows: List<Day>, p: SharedPreferences)
     var selected by rememberSaveable(d.date) { mutableIntStateOf(-1) }
     val c = LocalContext.current
     val guard = remember { Guard(c) }
+    if (MyQuest.active(d.date) && d.mode < 2) {
+        MyQuestScreen(d, dao, p, guard.entertainment(d, rows))
+        return
+    }
     var notice by remember(d.date) { mutableStateOf(if (p.getLong("assigned", -1) != d.date)
         "Day ${d.number} assigned · ${d.phase}" else "") }
     LaunchedEffect(d.date) { p.edit { putLong("assigned", d.date) } }

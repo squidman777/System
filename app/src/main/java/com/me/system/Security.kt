@@ -45,7 +45,7 @@ val socialApps = mapOf("com.reddit.frontpage" to "Reddit", "com.twitter.android"
 val sources = alternate + socialApps
 
 fun Day.requiresApproval(minimum: Int) = mode != 0 || studyGoal() < minimum ||
-    (strength && (!strCredit() || !fullVolume()))
+    (strength && !MyQuest.active(date) && (!strCredit() || !fullVolume()))
 
 fun Day.mayUnlock(minimum: Int, approved: Boolean) =
     daytimeDone() && (!requiresApproval(minimum) || approved)

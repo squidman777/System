@@ -25,6 +25,7 @@ object MyPlan {
     private var from = Long.MAX_VALUE
     private var since = Long.MAX_VALUE
     fun load(p: SharedPreferences) {
+        MyQuest.load(p)
         active = p.getString("myActive", "").orEmpty(); next = p.getString("myNext", "").orEmpty()
         from = p.getLong("myFrom", Long.MAX_VALUE); since = p.getLong("mySince", Long.MAX_VALUE)
     }
@@ -56,27 +57,14 @@ object MyPlan {
 
 @Composable
 private fun PlanEditor(p: SharedPreferences) {
-    val saved = remember { MyPlan.latest().lines() }
-    var workout by remember { mutableStateOf(saved.filterNot { it.startsWith("#") }.joinToString("\n")) }
-    val tasks = remember { mutableStateListOf(*Array(4) { i ->
-        saved.firstOrNull { it.startsWith("#${i + 1} ") }?.substringAfter(' ').orEmpty() }) }
-    var note by remember { mutableStateOf("") }
-    Text("One exercise per line: name, sets, reps", color = Color.Gray)
-    OutlinedTextField(workout, { workout = it.take(1000) }, Modifier.fillMaxWidth(),
-        placeholder = { Text("Push-ups, 3, 8\nSquats, 3, 12") }, minLines = 4)
-    listOf("Study task", "Meditation task", "Communication task", "Resilience task").forEachIndexed { i, label ->
-        OutlinedTextField(tasks[i], { tasks[i] = it.replace("\n", " ").take(120) }, Modifier.fillMaxWidth(), label = { Text(label) })
+    var on by remember { mutableStateOf(MyQuest.active(LocalDate.now().toEpochDay() + 1)) }
+    Text("Workout 3 days a week: push-ups 3×5, squats 3×10, plank 3×30 s, pull-ups 3×3, 500 skips.")
+    Text("Daily: Physics, Chemistry and Maths 1 hour each, 10 min meditation, homework.")
+    Text("Workout goals rise after every two completed workouts.", color = Color.Gray)
+    Action({ MyQuest.use(p, !on); on = !on }, Modifier.fillMaxWidth()) {
+        Text(if (on) "Return to built-in quests tomorrow" else "Use my quest")
     }
-    Action({
-        val bad = workout.lines().filter { it.isNotBlank() && MyPlan.parse(it) == null }
-        note = if (bad.isNotEmpty()) "Check this line: ${bad.first()}" else {
-            MyPlan.save(p, (workout.lines().filter { it.isNotBlank() } +
-                tasks.mapIndexed { i, t -> "#${i + 1} $t" }).joinToString("\n"))
-            "Saved. Starts tomorrow."
-        }
-    }, Modifier.fillMaxWidth()) { Text("Save my plan") }
-    Text(note)
-    Text("Blank fields keep the built-in quest. Two weekly rest days and health modes still apply.", color = Color.Gray)
+    if (on) Text("My quest is on. Open the Quests tab.")
 }
 
 @Composable

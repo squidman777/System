@@ -55,6 +55,12 @@ data class Day(
 interface Journal {
     @Query("UPDATE Day SET reflection = :text WHERE date = :date") suspend fun note(date: Long, text: String)
     @Query("UPDATE Day SET sessions = sessions || :text WHERE date = :date AND (mask & 2) = 0") suspend fun session(date: Long, text: String)
+    @Transaction suspend fun mine(date: Long, bits: Int, trained: Boolean) {
+        val old = get(date) ?: return
+        val row = if (trained) old.copy(reps = 1, effort = 5, reserve = 2, clean = true, rested = true) else old
+        save(row.copy(mask = old.mask or bits, performed = old.creditMask() or bits))
+    }
+
     @Transaction suspend fun health(date: Long, mode: Int) {
         val row = get(date) ?: return
         if (mode in 1..3 && mode > row.mode) save(row.pause(mode))
