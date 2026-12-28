@@ -13,7 +13,7 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 
 @Composable
-fun SecurityPanel() {
+fun SecurityPanel(section: String) {
     val c = LocalContext.current
     val guard = remember { Guard(c) }
     var expanded by remember { mutableStateOf(false) }
@@ -29,11 +29,15 @@ fun SecurityPanel() {
             finally { busy = false }
         }
     }
-    if (guard.available && guard.selected.any { it in games }) {
-        Text("One shared 30-minute window. Time runs even while away. Reboot or clock changes end it.")
-        Button({ run { guard.begin() } }, enabled = !busy) { Text("Start entertainment window") }
+    if (section == "policies" && guard.gamesManaged) {
+        Text("One shared 30-minute window after daytime work. Health changes, lower study targets than the authorized schedule or a modified circuit need trusted approval for access only. Time runs even while away. Reboot or clock changes end it.")
+        Action({ run { guard.begin() } }, enabled = !busy) { Text("Start entertainment window") }
     }
-    OutlinedButton({ expanded = !expanded }, enabled = !busy) { Text("Trusted person & recovery") }
+    if (section != "code" && (!guard.available || !guard.configured)) {
+        Text(if (!guard.configured) "Set up Trusted-person authorization first." else "Managed changes require the privately signed Device Owner build.")
+        return
+    }
+    Action({ expanded = !expanded }, enabled = !busy) { Text(if (expanded) "Cancel" else "Authorize") }
     if (result.isNotEmpty()) Text(result)
     if (!expanded) return
     DisposableEffect(c) {
@@ -54,17 +58,18 @@ fun SecurityPanel() {
     if (setup) secret("Repeat code", confirm) { confirm = it }
     var choices by remember { mutableStateOf(guard.selected) }
     var family by remember { mutableStateOf(guard.family) }
+    var host by remember { mutableStateOf(guard.provider) }
     var consent by remember { mutableStateOf(false) }
     var drill by remember { mutableStateOf(false) }
     var strict by remember { mutableStateOf(false) }
     @Composable fun action(title: String, key: String, agreed: Boolean = true) {
-        Button({
+        Action({
             val input = code.toCharArray()
             code = ""
             confirm = ""
             run {
                 val answer = if (key == "setup") guard.setup(input)
-                    else guard.request(input, key, choices, family, agreed)
+                    else guard.request(input, key, choices, family, agreed, host)
                 expanded = false
                 answer
             }
@@ -74,12 +79,19 @@ fun SecurityPanel() {
         action("Save code", "setup", code == confirm && code.length >= 10)
         return
     }
-    action("Verify code", "check")
+    if (section == "code") {
+        action("Verify code", "check")
+        return
+    }
     if (!guard.available) {
         Text("Policies require a personally signed release or development Device Owner build. No provisioning from this screen.")
         return
     }
-    action("Emergency unlock · remove all policies", "recover")
+    if (section == "recovery") {
+        action("Emergency unlock · remove all policies", "recover")
+        return
+    }
+    if (guard.gamesManaged) action("Approve today’s reduced workload", "approve")
     Text("Select only nonessential Play installs. Never select a school, communication or recovery tool. Other apps stay available. Review new installs here.")
     @Composable fun option(text: String, checked: Boolean, update: (Boolean) -> Unit) {
         Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
@@ -87,20 +99,24 @@ fun SecurityPanel() {
             Text(text)
         }
     }
-    for ((key, title) in games + alternate) {
+    for ((key, title) in games + sources) {
         if (guard.installed(key) || key in choices) {
-            option(title + if (key in alternate) " · always restricted" else " · daily limit", key in choices) {
+            option(title + if (key in sources) " · always restricted" else " · daily limit", key in choices) {
                 choices = if (it) choices + key else choices - key
             }
         }
     }
-    option("Family DNS, VPN settings lock and Chrome filtering", family) { family = it }
+    option("Managed DNS, VPN settings lock and Chrome filtering", family) { family = it }
+    if (family) {
+        Text(host)
+        Action({ host = if (host == FAMILY) ADULT else FAMILY }) { Text("Switch Family / Adult filter") }
+    }
     Text("Start with automatic Private DNS and no existing Chrome policies. DNS may interrupt connectivity. Chrome settings do not cover other apps. Games need exact alarm access.")
-    option("I reviewed the selection, have recovery access and consent", consent) { consent = it }
+    option("I approve the current school and exam schedule. None of these apps are essential for contact, school or recovery. I have recovery access and consent", consent) { consent = it }
     action("Apply selected policies", "apply", consent)
     option("I verified a selected game is suspended on this physical device. Remove all restrictions to test recovery.", drill) { drill = it }
     action("Run recovery drill", "drill", drill)
-    if (guard.drill && !guard.strict) {
+    if (guard.drill && !guard.strict && BuildConfig.BUILD_TYPE != "candidate") {
         Text("Strict mode blocks Settings reset, safe boot, date changes, app control and uninstall. Recovery requires this code. Hardware recovery remains possible.")
         option("I tested recovery and essential apps on this physical phone and explicitly consent to strict mode", strict) { strict = it }
         action("Enable strict mode", "strict", strict)

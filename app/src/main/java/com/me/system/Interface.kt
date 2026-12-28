@@ -86,10 +86,18 @@ fun SystemApp(prefs: SharedPreferences, storage: String, opened: String?) {
                                 Destination.Quests -> Quests(day, journal, rows, prefs)
                                 Destination.History -> History(rows)
                                 Destination.Settings -> {
+                                    Section("Protection center") { Protection() }
+                                    Section("Trusted-person authorization") { SecurityPanel("code") }
+                                    Section("Recovery") { SecurityPanel("recovery") }
+                                    Section("Player profile") {
                                     OutlinedTextField(name, {
                                         name = it.take(32)
                                         prefs.edit { putString("name", name) }
                                     }, Modifier.fillMaxWidth(), label = { Text("Player name") }, singleLine = true)
+                                    Profile(prefs, day, journal, true)
+                                    }
+                                    Section("Training and study") { Profile(prefs, day, journal, false) }
+                                    Section("Appearance") {
                                     Window {
                                         Toggle("Brighter accents", bright) {
                                             bright = it
@@ -101,10 +109,12 @@ fun SystemApp(prefs: SharedPreferences, storage: String, opened: String?) {
                                             prefs.edit { putBoolean("reduced", it) }
                                         }
                                     }
+                                    }
+                                    Section("Build information") {
+                                    Text("System ${BuildConfig.VERSION_NAME} · ${BuildConfig.BUILD_TYPE}")
                                     Text(storage, color = Muted)
                                     opened?.let { Text(it, color = Muted) }
-                                    SecurityPanel()
-                                    Profile(prefs, day, journal)
+                                    }
                                 }
                             }
                         }
@@ -168,12 +178,12 @@ private fun Glyph(item: Destination, tint: Color) {
 }
 
 @Composable
-private fun Label(text: String, color: Color = LocalAccent.current) {
+internal fun Label(text: String, color: Color = LocalAccent.current) {
     Text(text, color = color, fontFamily = FontFamily.Monospace, fontSize = 12.sp, letterSpacing = 1.sp)
 }
 
 @Composable
-private fun Window(content: @Composable ColumnScope.() -> Unit) {
+internal fun Window(content: @Composable ColumnScope.() -> Unit) {
     val tint = LocalAccent.current
     Column(Modifier.fillMaxWidth().drawBehind {
         val edge = 15.dp.toPx()
@@ -209,37 +219,60 @@ fun SystemNotice(title: String, message: String, visible: Boolean, dismiss: () -
     }
 }
 
-private fun SharedPreferences.plan(): Plan {
+internal fun SharedPreferences.plan(): Plan {
     val date = runCatching { LocalDate.parse(getString("Exam date (YYYY-MM-DD)", "")).toEpochDay() }.getOrDefault(-1)
     return Plan(getBoolean("School day", true), getInt("Health", 0), getInt("Weak subject", -1),
         getInt("Unfinished subject", -1), getInt("Next exam", -1), date, getString("Chapter", "").orEmpty())
 }
 
 @Composable
-private fun Profile(p: SharedPreferences, day: Day?, journal: Journal) {
+private fun Profile(p: SharedPreferences, day: Day?, journal: Journal, player: Boolean) {
     val scope = rememberCoroutineScope()
-    Label("TRAINING  /  STUDY")
+    if (!player) {
     Text("Beginner · no equipment. Profile changes apply to the next assignment. Health pauses apply immediately.", color = Muted)
     var school by remember { mutableStateOf(p.plan().school) }
     Toggle("School day", school) { school = it; p.edit { putBoolean("School day", it) } }
+    }
     for ((key, default) in listOf("Height (cm)" to "180", "Weight (kg)" to "72", "Previous max push-ups" to "3",
         "Chapter" to "", "Exam date (YYYY-MM-DD)" to "")) {
+        if ((key == "Chapter" || key.startsWith("Exam")) == player) continue
         var field by remember { mutableStateOf(p.getString(key, default).orEmpty()) }
+        if (key.startsWith("Exam")) {
+            val c = LocalContext.current
+            Action({
+                val date = runCatching { LocalDate.parse(field) }.getOrDefault(LocalDate.now())
+                android.app.DatePickerDialog(c, { _, y, m, d ->
+                    field = LocalDate.of(y, m + 1, d).toString()
+                    p.edit { putString(key, field) }
+                }, date.year, date.monthValue - 1, date.dayOfMonth).show()
+            }) { Text("Exam date · ${field.ifBlank { "Choose date" }}") }
+            continue
+        }
         OutlinedTextField(field, {
             field = it.take(60)
             p.edit { putString(key, field) }
         }, label = { Text(key) }, singleLine = true, modifier = Modifier.fillMaxWidth())
     }
+    if (player) return
     for (key in listOf("Health", "Weak subject", "Unfinished subject", "Next exam")) {
         val health = key == "Health"
         val options = if (health) modes else subjects
         var choice by remember { mutableIntStateOf(p.getInt(key, if (health) 0 else -1)) }
-        OutlinedButton(onClick = {
+        if (health) {
+            Text("Health today · ${day?.let { modes[it.mode] } ?: modes[choice]}")
+            Text("Rest takes effect immediately. A return to harder work starts tomorrow.", color = Muted)
+            for ((index, name) in modes.withIndex()) {
+                Action({
+                    choice = index
+                    p.edit { putInt("Health", index) }
+                    if (day != null) scope.launch { journal.health(day.date, index) }
+                }, enabled = index != choice) { Text(if (choice == index) "$name · selected" else name) }
+            }
+            continue
+        }
+        Action(onClick = {
             choice = if (choice == options.lastIndex) (if (health) 0 else -1) else choice + 1
             p.edit { putInt(key, choice) }
-            if (health && day != null) scope.launch {
-                journal.health(day.date, p.plan().mode)
-            }
         }) { Text("$key · ${options.getOrNull(choice) ?: "None"}  ›") }
     }
 }
@@ -257,12 +290,13 @@ private fun Status(name: String, rows: List<Day>) {
         LinearProgressIndicator(progress = { (xp % 120) / 120f }, modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp))
         Text("$xp lifetime XP  ·  ${120 - xp % 120} to level up", color = Muted)
     }
+    Protection(compact = true)
     Label("HABIT INDICATORS")
     Window {
-        val scores = listOf("STR" to rows.count { it.strength && it.done(0) },
-            "VIT" to rows.count { it.done(5) }, "MIND" to rows.sumOf { listOf(1,4).count { i -> it.mode < 2 && it.done(i) } },
-            "FOCUS" to rows.count { it.done(2) && it.mode < 2 }, "DISCIPLINE" to rows.count { it.mask == 63 },
-            "CHARISMA" to rows.count { it.done(3) && it.mode < 2 })
+        val scores = listOf("STR" to rows.count { it.strCredit() },
+            "VIT" to rows.count { it.done(5) }, "MIND" to rows.sumOf { listOf(1,4).count { i -> it.credited(i) } },
+            "FOCUS" to rows.count { it.credited(2) }, "DISCIPLINE" to rows.count { it.mask == 63 },
+            "CHARISMA" to rows.count { it.credited(3) })
         scores.chunked(2).forEach { pair ->
             Row(Modifier.padding(vertical = 10.dp)) {
                 pair.forEach { (label, count) -> Box(Modifier.weight(1f)) { Label("$label  $count") } }
@@ -282,9 +316,13 @@ private fun History(rows: List<Day>) {
         Window {
             Label("${LocalDate.ofEpochDay(d.date)}   /   +${d.xp} XP")
             if (level(xp) > level(xp - d.xp)) Text("Level ${level(xp)} reached")
-            if (d.mask == 63) Text("Daily quest complete")
-            Text(areas.filterIndexed { i, _ -> d.done(i) }.joinToString(" · "))
-            if (d.strength && d.done(0)) Text("${pushes[d.stage / 6]} · ${d.reps} reps · effort ${d.effort}/10")
+            if (areas.indices.all { d.done(it) || d.excused(it) })
+                Text(if (d.mask == 63) "Daily quest complete · +20 bonus XP" else "Recovery quest complete")
+            if (d.work.isNotBlank()) Text("Sets logged · " + d.entries().joinToString(" / "))
+            areas.indices.filter { d.done(it) }.forEach { i ->
+                Text((if (i == 0) d.trainingTitle() else areas[i] + " · " + d.reward(i)) + "  +10 XP")
+            }
+            if (d.strCredit()) Text("${pushes[d.stage / 6]} · ${d.reps} reps · effort ${d.effort}/10")
             if (d.studied > 0) Text("${subjects[d.subject]} ${d.topic} · ${d.sessions.trim(',')} min")
             if (d.review.isNotEmpty()) Text(d.review, color = LocalAccent.current)
             if (d.reflection.isNotBlank()) Text(d.reflection)
@@ -302,16 +340,46 @@ private fun Quests(d: Day?, dao: Journal, rows: List<Day>, p: SharedPreferences)
     }
     val scope = rememberCoroutineScope()
     var selected by rememberSaveable(d.date) { mutableIntStateOf(-1) }
-    var notice by remember(d.date) { mutableStateOf("") }
-    val next = areas.indices.firstOrNull { !d.done(it) }
+    val c = LocalContext.current
+    val guard = remember { Guard(c) }
+    var notice by remember(d.date) { mutableStateOf(if (p.getLong("assigned", -1) != d.date)
+        "Day ${d.number} assigned · ${d.phase}" else "") }
+    LaunchedEffect(d.date) { p.edit { putLong("assigned", d.date) } }
+    var accepted by remember(d.date) { mutableStateOf(p.getLong("accepted", -1) == d.date || d.mask != 0 || d.work.isNotEmpty()) }
+    var status by remember(d) { mutableStateOf(guard.entertainment(d, rows)) }
+    LaunchedEffect(d) {
+        while (isActive) {
+            status = guard.entertainment(d, rows)
+            if (guard.exhausted && p.getLong("expired", -1) != d.date) {
+                notice = "Entertainment allowance exhausted"
+                p.edit { putLong("expired", d.date) }
+            }
+            delay(5000)
+        }
+    }
+    fun open(i: Int) {
+        p.edit { putLong("accepted", d.date) }
+        accepted = true
+        notice = ""
+        selected = i
+    }
+    val next = areas.indices.firstOrNull { !d.done(it) && !d.excused(it) }
     var showReview by remember(d.date) { mutableStateOf(d.review.isNotEmpty() && p.getLong("seen", -1) != d.date) }
-    if (d.review.isNotEmpty()) SystemNotice("Weekly evaluation", d.review, showReview) {
+    if (d.review.isNotEmpty()) SystemNotice("Weekly evaluation · training adjustment", d.review, showReview) {
         showReview = false
         p.edit { putLong("seen", d.date) }; notice = "Evaluation saved in History"
     }
     if (notice.isNotEmpty()) SystemNotice("System", notice, true) { notice = "" }
-    Label("DAY ${d.number}   /   ${d.phase}   ·   ${d.mask.countOneBits()}/6")
-    if (selected >= 0 && !d.done(selected)) {
+    val required = areas.indices.count { !d.excused(it) }
+    Label("DAY ${d.number} / 90    •    ${d.mask.countOneBits()}/$required    •    ${d.xp} XP")
+    LaunchedEffect(d.mode) { if (selected >= 0 && d.excused(selected)) selected = -1 }
+    if (selected < 0) {
+        Text(status)
+        if (next != null) Action({ open(next) }, Modifier.fillMaxWidth()) {
+            Text(if (accepted) "Continue Quest" else "Accept Quest")
+        } else Label("QUEST COMPLETE")
+    }
+    if (selected >= 0 && !d.done(selected) && !d.excused(selected)) {
         BackHandler { selected = -1 }
         val i = selected
         key(d.date, i, d.mode) {
@@ -320,26 +388,16 @@ private fun Quests(d: Day?, dao: Journal, rows: List<Day>, p: SharedPreferences)
                     if (LocalDate.now().toEpochDay() == d.date && dao.finish(result, i)) {
                         val before = rows.sumOf { it.xp }
                         val gain = if (d.mask.countOneBits() == 5) 30 else 10
-                        notice = "${areas[i]} complete · +$gain XP" +
-                            if (level(before + gain) > level(before)) " · Level ${level(before + gain)}" else ""
+                        notice = progressMessage(before, gain, d.mask.countOneBits() + 1 == required)
                         selected = -1
                     }
                 }
             }
         }
     } else {
-        Window {
-            Label(if (next == null) "QUEST COMPLETE" else "DAILY ASSIGNMENT")
-            areas.forEachIndexed { i, area ->
-                Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).clickable(enabled = !d.done(i)) { selected = i },
-                    verticalAlignment = Alignment.CenterVertically) {
-                    Text(area, Modifier.weight(1f))
-                    Label(if (d.done(i)) "DONE" else if (i == 1) "${d.studied}/${d.minutes} m" else "OPEN")
-                }
-                HorizontalDivider(color = Line)
-            }
-        }
-        if (next != null) Button({ selected = next }, Modifier.fillMaxWidth().heightIn(min = 54.dp)) { Text("Begin Quest") }
+        Objectives(d, ::open)
+        Text("10 XP per logged objective" + if (required == 6) " · All six +20 XP and DISCIPLINE +1" else " · Excused work earns no XP", color = Muted)
+        Text("Bedtime is separate from daytime access.", color = Muted)
         var note by remember(d.date) { mutableStateOf(d.reflection) }
         OutlinedTextField(note, { note = it.take(400) }, label = { Text("Evening reflection · optional") })
         TextButton({ scope.launch { dao.note(d.date, note); notice = "Reflection saved" } }) { Text("Save reflection") }
@@ -353,41 +411,44 @@ private fun Objective(d: Day, i: Int, dao: Journal, close: () -> Unit, finish: (
     var allowed = true
     Window {
         Label(areas[i].uppercase())
-        Text(d.mission(i), Modifier.padding(vertical = 14.dp), lineHeight = 23.sp)
+        if (i == 0 && d.sequence().isNotEmpty()) {
+            Guide(d, dao) { scope.launch { dao.health(d.date, 3); close() } }
+            allowed = d.entries().size == d.sequence().size
+            if (!allowed) {
+                TextButton(close) { Text("All objectives") }
+                return@Window
+            }
+        } else Text(d.mission(i), Modifier.padding(vertical = 14.dp), lineHeight = 23.sp)
         if (i == 0 && d.strength) {
-            Text("Log the lower rep count across both sets. Record actual effort, even if you stopped early.", color = Muted)
-            Step("Push-ups", record.reps, 20) { record = record.copy(reps = it) }
+            val minimum = d.entries().drop(1).take(2).minOrNull() ?: 0
+            if (d.entries().drop(1).none { it > 0 }) Text("No strength work logged. Use the rest option above.", color = Muted)
+            Text("Lower push-up set · $minimum. Rate your actual effort.", color = Muted)
             Step("Effort / 10", record.effort, 10) { record = record.copy(effort = it) }
             Step("Reps left", record.reserve, 10) { record = record.copy(reserve = it) }
             Toggle("Clean form at assigned angle", record.clean) { record = record.copy(clean = it) }
             Toggle("Recovered and pain-free", record.rested) { record = record.copy(rested = it) }
-            allowed = record.effort > 0
+            allowed = record.effort > 0 && d.entries().drop(1).any { it > 0 }
         }
         if (i == 3 && d.mode < 2) Toggle("Felt confident", record.confident) { record = record.copy(confident = it) }
-        if (i == 1 && d.minutes > 0) {
+        if (i == 1 && d.studyGoal() > 0) {
+            Clock("Focus", minOf(20, d.studyGoal()) * 60)
             var minutes by remember { mutableIntStateOf(10) }
             Step("Minutes", minutes, 60) { minutes = it }
-            OutlinedButton({ scope.launch { dao.session(d.date, "$minutes,") } }, enabled = minutes > 0) { Text("Log study session") }
-            Text("${d.studied} / ${d.minutes} min logged")
-            allowed = d.studied >= d.minutes
+            Action({ scope.launch { dao.session(d.date, "$minutes,") } }, enabled = minutes > 0) { Text("Log study session") }
+            Text("${d.studied} / ${d.studyGoal()} min logged")
+            allowed = d.studied >= d.studyGoal()
         }
         if (i == 2 && d.mode < 2) {
-            var seconds by rememberSaveable { mutableIntStateOf(300) }
-            var running by rememberSaveable { mutableStateOf(false) }
-            LaunchedEffect(running) {
-                while (running && seconds > 0) { delay(1000); seconds-- }
-            }
-            Text("%d:%02d".format(seconds / 60, seconds % 60), fontSize = 32.sp)
-            TextButton({ running = !running }) { Text(if (running) "Pause" else "Start timer") }
+            Clock("Meditation", 300)
             Text("You can also log practice completed offline.", color = Muted)
         }
-        Button({ finish(record) }, enabled = allowed) { Text(if (d.mode >= 2 && i < 5) "Confirm rest" else "Complete objective") }
+        Action({ finish(if (i == 0 && d.strength) record.copy(reps = d.entries().drop(1).take(2).minOrNull() ?: 0) else record) }, enabled = allowed) { Text(if (d.mode >= 2 && i < 5) "Confirm rest" else "Complete objective") }
         TextButton(close) { Text("All objectives") }
     }
 }
 
 @Composable
-private fun Step(label: String, value: Int, max: Int, change: (Int) -> Unit) {
+internal fun Step(label: String, value: Int, max: Int, change: (Int) -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text("$label  $value", Modifier.weight(1f))
         TextButton({ change(value - 1) }, enabled = value > 0) { Text("−") }

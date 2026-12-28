@@ -31,3 +31,10 @@ Use the candidate PR checks for the current CI result. No personally signed owne
 Candidate run 52151337434 passed packaging, JVM tests, lint and migration but the Google APIs emulator timed out before boot. Retrying the same checks with Android 16 AOSP on Ubuntu 24.04 and software rendering.
 
 Run 52153890820 booted Android 16 but a Quickstep launcher ANR blocked navigation. Candidate code was unchanged. The CI revision reduces emulator load and handles only the launcher dialog, retaining all app assertions.
+
+## RC2 • functionality correction
+RC1 exposed excused illness/injury study as 0/0 and recomputed earlier attributes using the latest health mode. Recovery and walking legitimately earned completion XP without STR. No physical record was examined. Room v3 preserves RC1 rows and stores exercise entries and earned-credit flags. Recovery no longer assigns mandatory zero-minute study or rewards excused work. Daytime eligibility excludes sleep, with authorization for reduced commitments. Exercise guidance, actionable quest rows, conditional notices and compact sections replace the previous category list.
+
+Protection center reads Android state, separates Family and Adult endpoints, and adds reviewed social apps to independent restrictions. System Trial is a separate data-safe install with no admin receiver. The standard non-debug candidate supports owner checks. Strict activation remains unavailable there. Never enroll an ephemeral build. The temporary RC1 CI signing key is unavailable, so in-place upgrade from that CI build cannot be guaranteed.
+
+Local targeted regressions and full validation passed. Each of five variants passed 16 tests with no skips, no lint errors and two version notices. All APKs assembled. SQLite migration preserved a seeded workout and first-open date. Trial and candidate passed signature and alignment checks. Prior RC1 automation was obstructed by Android's launcher and System UI dialogs. See the RC2 PR checks for emulator results. The installed phone, real filtering, Chrome policy behavior, exact alarms, enrollment, signing continuity and strict recovery require physical verification.

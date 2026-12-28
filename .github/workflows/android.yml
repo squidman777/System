@@ -30,15 +30,15 @@ jobs:
       - name: Release unit tests
         id: release
         if: "!cancelled()"
-        run: ./gradlew testReleaseUnitTest testCandidateUnitTest testDevelopmentUnitTest
+        run: ./gradlew testReleaseUnitTest testCandidateUnitTest testDevelopmentUnitTest testTrialUnitTest
       - name: Android lint
         id: lint
         if: "!cancelled()"
-        run: ./gradlew lint lintCandidate lintRelease lintDevelopment
+        run: ./gradlew lint lintCandidate lintRelease lintDevelopment lintTrial
       - name: Assemble debug
         id: apk
         if: "!cancelled()"
-        run: ./gradlew assembleDebug assembleCandidate assembleDevelopment assembleRelease
+        run: ./gradlew assembleDebug assembleCandidate assembleDevelopment assembleRelease assembleTrial
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: "!cancelled() && steps.apk.outcome == 'success'"
         with:
@@ -65,6 +65,11 @@ jobs:
         with:
           name: System-RC
           path: app/build/outputs/apk/candidate/app-candidate.apk
+          if-no-files-found: error
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: System-RC2-side-by-side
+          path: app/build/outputs/apk/trial/app-trial.apk
           if-no-files-found: error
       - name: Android 16 navigation and screenshots
         timeout-minutes: 14

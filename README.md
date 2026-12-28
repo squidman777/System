@@ -1,34 +1,34 @@
-# System 0.9.0 RC1
+# System · RC2
 
-Personal offline Android 11+ app targeting Android 16. Use **System-RC** for the player trial. Owner controls are unavailable in this candidate.
+## Keep your RC1 data
 
-## Install and try
+**Leave RC1 installed.** If you downloaded RC1 from a pull request, the runner used a temporary signing key. Its matching private key is unavailable here. Android requires it for an in-place update. No APK can read another installation's private Room database. Clearing storage, uninstalling or resetting the phone can permanently erase data.
 
-1. Download the APK from the task or sign into GitHub, open the candidate's Android run, download System-RC under Artifacts and extract app-candidate.apk. Choose one source and stick with it. CI and local keys differ. If Android refuses an update, stop. Uninstalling erases progress. Read [signing](SIGNING.md).
-2. Open the APK in Files. If prompted, temporarily allow that file manager to install apps, then turn it off again. Keep Play Protect enabled. No device management, special permission or reset is needed.
-3. Open System. Tap Begin Quest, or tap any open objective. Back returns to the list. Record honest effort, including incomplete sets. Study sessions use self-reported minutes. Meditation has a five-minute timer and accepts practice already done. Evening reflection is optional.
-4. In Settings set a name, adjust motion, and scroll to training and study. Tap each selector to cycle choices. School defaults on. Enter an exam date as YYYY-MM-DD and select its subject. New preferences apply tomorrow. A more protective health mode applies today. Switch back when well for the next assignment.
-5. Check Status and History. Each unique objective gives 10 XP, all six add 20 extra. Every 120 XP gives a level, every 1,200 advances rank up to S. There is no loss for missing days. Rest confirmations count toward consistency. Attributes count logged habits, not ability. Dates follow the phone. Open the app for daily assignments, milestone messages and weekly reviews. No background notification permission is needed.
-6. Confirm a completed objective stays done after closing and reopening. Change tabs, press Back, try landscape and larger text. Check the first-open date under Settings. Try code setup only with your trusted person present. Setup is optional for player use.
+1. Download **System-RC2-side-by-side** from GitHub Actions, extract the ZIP, and open **app-trial.apk**. The app is named **System Trial**. Allow installation from Files only temporarily and leave Play Protect on.
+2. Trial has independent, initially empty storage. It cannot administer your device. Use it to check the interface and see the current network's Private DNS status. No reset is needed.
+3. For your normal long-term installation, follow [signing](SIGNING.md). **System-RC** retains com.me.system. Use it to update only when the certificate matches. Its database migration preserves existing rows, first-open date, identity and preferences. A new CI key cannot replace a prior CI installation.
 
-## Limits and safety
+## Check the fixes
 
-The journey starts with the first assigned day and spans 90 calendar days. New assignments stop afterward. Self-reports, clock changes and missed openings can affect results. The weekly rule requires three controlled sessions with good recovery and two reps left. It adds a rep or advances the push-up angle while resetting volume. Scaling follows progressive resistance principles, not a medical assessment. Height, weight and prior maximum are editable context only. Use stable surfaces, stop with pain, and obtain appropriate guidance for illness or injury. No promised outcomes. Academic missions use your current textbook and entered chapter, with spaced reviews. No past paper or official syllabus is bundled.
+- Open Daily Quests. Inspect day, XP, actual exercise targets, study topic and challenges. Accept Quest starts the first unfinished task. Tap any objective to work on it. Back returns to the list.
+- Follow the technique cues and log what you actually completed. Use a stable support. Leave two reps in reserve. Stop if you feel pain. Use the rest option or Settings → Training and study → Health. A safer setting takes effect immediately. Harder training resumes no earlier than tomorrow. No penalty workout.
+- Complete a strength session and rate effort. Compare Status and History before and after relaunch. One objective earns 10 XP once. Positive strength work earns one STR habit count. Walking or rest earns no STR. All six earn another 20 XP. No promises of ability or health outcomes.
+- Check illness mode. Excused tasks carry no target or new XP. RC1 rest confirmations retain historical XP. Older ambiguous records without evidence cannot be treated as completed strength work. Previously saved session totals and new individual sets are separate.
+- Set school preference, current weak or unfinished subject, chapter and exam date once. Study uses your own Plus Two text and verified past questions when available. Use the timer and record actual study minutes. No questions are represented as official exam material.
+- Sleep earns VIT separately from daytime eligibility. Game access requires a managed phone, an explicit selection, and one continuous shared window. Reductions below the approved adaptive schedule or a modified workout require trusted approval for access, never for resting.
+- Open Settings → Protection center. Refresh after changing networks. See [protection and recovery](ACCEPTANCE.md). Notifications are dismissible in-app notices. Self-reported activity is not independently measured.
 
-See [release and recovery checklist](ACCEPTANCE.md) before considering managed-device testing.
+## Optional USB test
 
-## Optional computer checks
-
-Install Android Platform Tools and turn on USB debugging only for a trusted computer. Unlock the phone and approve the connection. From the folder containing the APK:
+With Android Platform Tools, a trusted computer and authorized USB debugging, run these from the extracted Trial folder. They list devices, install the trial, open it and fully stop it. Reopen it normally to verify persistence. Disable USB debugging afterward.
 
 ```sh
 adb devices
-adb install -r app-candidate.apk
-adb shell am start -W -n com.me.system/.MainActivity
-adb shell am force-stop com.me.system
-adb shell am start -W -n com.me.system/.MainActivity
+adb install app-trial.apk
+adb shell am start -W -n com.me.system.trial/com.me.system.MainActivity
+adb shell am force-stop com.me.system.trial
 ```
 
-These list devices, install or update with a matching signature, launch, fully close and reopen. Turn USB debugging back off.
+## Build
 
-Build with JDK 21, SDK 36 and Build Tools 35.0.0. Run `./gradlew test lint assembleDebug assembleCandidate assembleRelease assembleDevelopment` then `python3 scripts/check_migration.py`. Use gradlew.bat on Windows. APKs go under app/build/outputs/apk. scripts/emulator.sh is exclusively for a clean test emulator, as it changes display settings and records sample progress.
+JDK 21, Android SDK 36, Build Tools 35.0.0. Run `./gradlew test lint lintCandidate lintRelease lintDevelopment lintTrial assembleDebug assembleCandidate assembleTrial assembleDevelopment assembleRelease`, then `python3 scripts/check_migration.py`. APKs are under app/build/outputs/apk. The navigation script is for a clean emulator only.

@@ -37,4 +37,15 @@ data class Allowance(val day: Long, val start: Long, val boot: Int) {
 }
 
 fun targets(selected: Set<String>, filtered: Set<String>, open: Boolean) =
-    (if (open) emptySet() else selected.intersect(games.keys)) + filtered.intersect(alternate.keys)
+    (if (open) emptySet() else selected.intersect(games.keys)) + filtered.intersect(sources.keys)
+
+const val ADULT = "adult-filter-dns.cleanbrowsing.org"
+val socialApps = mapOf("com.reddit.frontpage" to "Reddit", "com.twitter.android" to "X",
+    "org.telegram.messenger" to "Telegram", "com.tumblr" to "Tumblr", "com.instagram.android" to "Instagram")
+val sources = alternate + socialApps
+
+fun Day.requiresApproval(minimum: Int) = mode != 0 || studyGoal() < minimum ||
+    (strength && (!strCredit() || !fullVolume()))
+
+fun Day.mayUnlock(minimum: Int, approved: Boolean) =
+    daytimeDone() && (!requiresApproval(minimum) || approved)

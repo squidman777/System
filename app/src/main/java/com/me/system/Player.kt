@@ -27,7 +27,9 @@ data class Day(
     val rested: Boolean = false,
     val confident: Boolean = false,
     val reflection: String = "",
-    val topic: String = ""
+    val topic: String = "",
+    @ColumnInfo(defaultValue = "''") val work: String = "",
+    @ColumnInfo(defaultValue = "-1") val performed: Int = -1
 ) {
     fun done(i: Int) = mask and (1 shl i) != 0
     val xp get() = mask.countOneBits() * 10 + if (mask == 63) 20 else 0
@@ -35,7 +37,7 @@ data class Day(
     val target get() = 5 + stage % 6
     val studied get() = sessions.split(',').sumOf { it.toIntOrNull() ?: 0 }
     val phase get() = if (number <= 30) "Foundation" else if (number <= 60) "Evolution" else "Ascension"
-    val ready get() = done(0) && reps >= target && clean && effort in 1..7 && reserve >= 2 && rested
+    val ready get() = (work.isEmpty() || fullVolume()) && done(0) && reps >= target && clean && effort in 1..7 && reserve >= 2 && rested
 
     fun workout(): String = when {
         mode >= 2 -> "No exercise. Rest and follow medical guidance. Seek care for concerning symptoms."
@@ -52,7 +54,17 @@ data class Day(
 interface Journal {
     @Query("UPDATE Day SET reflection = :text WHERE date = :date") suspend fun note(date: Long, text: String)
     @Query("UPDATE Day SET sessions = sessions || :text WHERE date = :date AND (mask & 2) = 0") suspend fun session(date: Long, text: String)
-    @Query("UPDATE Day SET mode = :mode, minutes = CASE WHEN :mode >= 2 THEN 0 ELSE MIN(10,minutes) END WHERE date = :date AND mode < :mode") suspend fun health(date: Long, mode: Int)
+    @Transaction suspend fun health(date: Long, mode: Int) {
+        val row = get(date) ?: return
+        if (mode in 1..3 && mode > row.mode) save(row.pause(mode))
+    }
+
+    @Transaction suspend fun logSet(date: Long, expected: Int, count: Int) {
+        val old = get(date) ?: return
+        val move = old.sequence().getOrNull(expected) ?: return
+        if (!old.done(0) && old.entries().size == expected && count in 0..move.goal)
+            save(old.copy(work = old.work + "$count,"))
+    }
     @Query("SELECT * FROM Day ORDER BY date DESC") fun watch(): Flow<List<Day>>
     @Query("SELECT * FROM Day ORDER BY date DESC") suspend fun all(): List<Day>
     @Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun add(day: Day)
@@ -62,8 +74,16 @@ interface Journal {
     @Transaction
     suspend fun finish(record: Day, index: Int): Boolean {
         val old = get(record.date) ?: return false
-        if ((index == 1 && old.studied < old.minutes) || old.done(index) || record.mask != old.mask || record.mode != old.mode || index !in areas.indices) return false
-        save(record.copy(sessions = old.sessions, reflection = old.reflection, mask = old.mask or (1 shl index)))
+        if (old.excused(index) || (index == 1 && old.studied < old.studyGoal()) || old.done(index) || record.mask != old.mask || record.mode != old.mode || index !in areas.indices) return false
+        if (index == 0 && old.strength && (record.effort < 1 || record.reps < 1 && old.entries().drop(1).none { it > 0 })) return false
+        val updated = when (index) {
+            0 -> old.copy(reps = record.reps, effort = record.effort, clean = record.clean,
+                reserve = record.reserve, rested = record.rested)
+            3 -> old.copy(confident = record.confident)
+            else -> old
+        }
+        val bit = 1 shl index
+        save(updated.copy(mask = old.mask or bit, performed = old.creditMask() or bit))
         return true
     }
 }
@@ -134,14 +154,14 @@ fun Day.mission(i: Int): String {
     )[social]
     return when (i) {
         0 -> workout()
-        1 -> "Kerala Plus Two · ${subjects[subject]} · $minutes min\n${topic.ifBlank { "Current unfinished lesson" }}. " +
-            "Recall three ideas without notes. " + listOf("Solve two textbook problems", "Prove or solve two exercises",
+        1 -> "Kerala Plus Two · ${subjects[subject]} · ${studyGoal()} min\n${topic.ifBlank { "Current unfinished lesson" }}. " +
+            "Silence recreational alerts. Recall three ideas without notes. " + listOf("Solve two textbook problems", "Prove or solve two exercises",
                 "Work two textbook examples", "Trace one program by hand and test it", "Write a summary and check grammar",
                 "Summarise a passage in Malayalam and check vocabulary")[subject] +
             ". Test yourself on one earlier lesson. Check errors against your text. Use a verified past paper if available. Take breaks every 15–20 min."
         2 -> "Sit comfortably for five minutes. Optional guide · breathe naturally, notice each exhale and gently return when distracted."
         3 -> conversation[(number - 1) % conversation.size] + ". Choose a safe context and respect others’ boundaries."
-        4 -> listOf("Start an avoided task for two minutes.", "Name a frustration, then choose one next step.",
+        4 -> listOf("Spend two minutes starting an academic task you’ve avoided.", "Name a frustration, then choose one next step.",
             "Pause before an impulse and consider its effect.", "Listen to feedback and identify one useful point.",
             "Break a difficult problem into small steps.", "After a setback, try one alternative.",
             "Notice an emotion without judging it. Choose a kind response.")[(number - 1) % 7]
