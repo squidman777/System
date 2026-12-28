@@ -12,7 +12,21 @@ import kotlinx.coroutines.*
 import java.time.*
 import java.util.concurrent.Executors
 
-class Admin : DeviceAdminReceiver()
+class Admin : DeviceAdminReceiver() {
+    override fun onEnabled(context: Context, intent: Intent) {
+        context.getSharedPreferences("guard",0).edit().putBoolean("adminExpected",true).apply()
+        context.getSystemService(NotificationManager::class.java).cancel(51)
+    }
+
+    // Android Settings owns this dialog. A receiver can supply text but cannot veto removal.
+    override fun onDisableRequested(context: Context, intent: Intent): CharSequence =
+        "Removing System administrator protection allows easier uninstall. Cancel and use System → Protection center for trusted-person authorization."
+
+    override fun onDisabled(context: Context, intent: Intent) {
+        if (context.getSharedPreferences("guard",0).getBoolean("adminExpected",true))
+            context.alert("Protection interrupted · Device Administrator removed. Open Protection center.",51)
+    }
+}
 
 private val worker = Executors.newSingleThreadExecutor().asCoroutineDispatcher()
 
@@ -40,6 +54,9 @@ class Guard(private val c: Context) {
     private val boot get() = Settings.Global.getInt(c.contentResolver, Settings.Global.BOOT_COUNT, -1)
     private val now get() = SystemClock.elapsedRealtime()
     private val today get() = LocalDate.now().toEpochDay()
+    val adminActive get() = device.isAdminActive(admin)
+    val adminInterrupted get() = !adminActive && p.getBoolean("adminExpected",false)
+    val vpnInterrupted get() = local && !managedMode && p.getBoolean("vpnInterrupted",false)
     val owner get() = device.isDeviceOwnerApp(c.packageName) && device.isAdminActive(admin)
     private val debug get() = c.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0
     private val exact get() = Build.VERSION.SDK_INT < 31 || alarm.canScheduleExactAlarms()
@@ -300,10 +317,30 @@ class Guard(private val c: Context) {
         check(failures.isEmpty())
     }
 
+    private fun removeLegacy() {
+        check(!device.isDeviceOwnerApp(c.packageName) && !device.isProfileOwnerApp(c.packageName))
+        store { putBoolean("adminExpected",false) }
+        try {
+            if (adminActive) {
+                device.removeActiveAdmin(admin)
+                // Removal completes asynchronously after the receiver returns.
+                for (attempt in 1..50) {
+                    if (!adminActive) break
+                    SystemClock.sleep(100)
+                }
+                check(!adminActive)
+            }
+            c.getSystemService(NotificationManager::class.java).cancel(51)
+        } catch (error: Exception) {
+            store { putBoolean("adminExpected",true) }
+            throw error
+        }
+    }
+
     private fun releaseAll(): Boolean {
         val managed = managedMode || available
         store {
-            remove("local"); remove("earned")
+            remove("local"); remove("earned"); remove("vpnInterrupted")
             selected.forEach { remove("signer.$it") }
             remove("approved"); remove("games"); remove("browsers"); remove("strict"); remove("family")
             putBoolean("recovering", true); remove("drill"); remove("testedOn")
@@ -311,6 +348,7 @@ class Guard(private val c: Context) {
         val stopped = runCatching { FilterVpn.ensure(c) }.isSuccess
         alarm.cancel(event)
         if (!managed) {
+            if (adminActive || adminInterrupted) removeLegacy()
             if (!stopped) return false
             store { remove("recovering") }
             return true
@@ -360,6 +398,23 @@ class Guard(private val c: Context) {
                     check(fresh(started,now))
                     store { putString("salt",salt.encoded()); putString("hash",hash.encoded()) }
                     return@withContext "Code changed"
+                }
+                if (action == "removeAdmin") {
+                    if (owner || managedMode) return@withContext "Managed ownership requires separate deprovisioning."
+                    removeLegacy()
+                    return@withContext "Device Administrator removed. VPN settings unchanged."
+                }
+                if (action == "disconnect" || action == "reconnect") {
+                    if (managedMode || owner || strict || pinned || p.getBoolean("recovering",false))
+                        return@withContext "Use authorized managed configuration or recovery."
+                    val enable = action == "reconnect"
+                    if (enable && android.net.VpnService.prepare(c) != null)
+                        return@withContext "Grant Android VPN permission first, then authorize reconnect."
+                    store { putBoolean("local",enable); remove("vpnInterrupted") }
+                    FilterVpn.ensure(c,true)
+                    if (enable) return@withContext "Reconnect requested. Verify the VPN and resolver."
+                    withTimeout(5000) { while (FilterVpn.running()) delay(100) }
+                    return@withContext "Filtering VPN stopped. App restrictions unchanged."
                 }
                 if (action !in listOf("standard","recover","approve") && !available) {
                     return@withContext "Requires a non-debug Device Owner installation."
@@ -436,6 +491,7 @@ class Guard(private val c: Context) {
                             putLong("examDate", currentPlan.examDate)
                             putBoolean("family", managed && dns)
                             putBoolean("local",vpn)
+                            remove("vpnInterrupted")
                             putBoolean("managed",managed)
                             putBoolean("pinned",always)
                             remove("earned")
@@ -590,6 +646,7 @@ class Guard(private val c: Context) {
                 else -> "CleanBrowsing not detected"
             },
             "Policy integrity" to runCatching {
+                if (adminInterrupted) return@runCatching "Interrupted · administrator removed"
                 if (!managedMode) return@runCatching when {
                     selected.any { !eligible(it) } -> "Degraded · review apps"
                     selected.isNotEmpty() && (!AppWatch.connected || !c.hasUsage()) -> "Permission required"
@@ -614,6 +671,11 @@ class Guard(private val c: Context) {
                 link == null -> "Unverified"
                 !running -> "Not in use on this network"
                 else -> dns ?: "Encrypted · provider unknown"
+            },
+            "Device Administrator" to when {
+                adminActive -> "Active · Android readback"
+                adminInterrupted -> "Interrupted · administrator removed"
+                else -> "Inactive"
             },
             "Device Owner" to if (owner) "System is owner" else "System is not owner",
             "Trusted person" to if (configured) "Code configured" else "Not configured",

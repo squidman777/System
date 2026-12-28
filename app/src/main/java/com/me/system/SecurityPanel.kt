@@ -1,6 +1,8 @@
 package com.me.system
 
 import android.content.Intent
+import android.app.admin.DevicePolicyManager
+import android.content.ComponentName
 import android.net.VpnService
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -39,6 +41,9 @@ fun SecurityPanel(section: String) {
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
         result = if (VpnService.prepare(c) == null) "Permission granted. Apply to start." else "VPN permission required."
     }
+    val enrollment = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        result = if (g.adminActive) "Device Administrator active" else "Device Administrator inactive"
+    }
     val notifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
         result = if (it) "Notifications allowed" else "Alerts unavailable"
     }
@@ -57,7 +62,30 @@ fun SecurityPanel(section: String) {
             }) }.onFailure { result = "Find $label in Android Settings." } }) { Text(label) }
     }
     if (result.isNotBlank()) Text(result)
-    if (section == "code") {
+    if (section == "legacy") {
+        if (!g.configured) {
+            Text("Set the trusted-person code in Settings first.")
+            return
+        }
+        Text("Android can show a warning before administrator removal. Native Settings can still remove it or stop the VPN without the System code.")
+        if (android.os.Build.VERSION.SDK_INT >= 33)
+            Action({ notifications.launch(android.Manifest.permission.POST_NOTIFICATIONS) }) { Text("Allow interruption alerts") }
+        if (g.adminActive) ask("Disable Device Administrator","removeAdmin")
+        else Action({
+            runCatching {
+                enrollment.launch(Intent(DevicePolicyManager.ACTION_ADD_DEVICE_ADMIN)
+                    .putExtra(DevicePolicyManager.EXTRA_DEVICE_ADMIN,ComponentName(c,Admin::class.java))
+                    .putExtra(DevicePolicyManager.EXTRA_ADD_EXPLANATION,"Adds a deactivation step before uninstall. Android Settings retains control."))
+            }.onFailure { result = "Open Android Settings → Device admin apps → System." }
+        }) { Text("Enable Device Administrator") }
+        Text("For automatic startup, open VPN settings and select System → Always-on VPN. Keep Block connections without VPN off. This VPN filters DNS only.")
+        Action({
+            val intent = VpnService.prepare(c)
+            if (intent == null) result = "Permission granted. Authorize reconnect." else permission.launch(intent)
+        }) { Text("Restore VPN permission") }
+        ask("Reconnect filtering VPN","reconnect")
+        if (g.local) ask("Disconnect filtering VPN","disconnect")
+    } else if (section == "code") {
         if (!g.configured) ask("Create administrator code","setup") else {
             ask("Verify administrator code","check")
             ask("Change administrator code","rotate")

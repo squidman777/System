@@ -55,3 +55,6 @@ Run 52230942549 failed the tightened gate with HTTPS timeout and IllegalStateExc
 Built on RC4 08ec015, whose corrected DNS probe passed in run 52233063373. Audit found an online recovery gate, unbound recovery evidence, VPN retry state loss, strict configuration drift, and an entertainment alarm crossing midnight. MAX binds the offline drill to the build, signer and policy profile, checks effective restrictions, protects System app controls, and keeps lockdown off. No player or database changes. See MAX_MANAGED.md and the current PR workflow for validation. Personal signing, ownership, Realme DNS and app denial, reboot and recovery remain unverified.
 
 MAX run 52236626926 caught a managed VPN authorization conflict. Android clears ordinary VPN authorizations on DISALLOW_CONFIG_VPN. The managed path now uses the DPM always-on grant with lockdown false. The probe starts without an ordinary grant and requires a live service, policy readback and offline removal.
+
+## MAX 1.0.1 · version 8
+Targeted legacy administrator enrollment and deactivation warnings, code-checked removal and VPN controls, explicit tunnel shutdown, alerts and Android 16 test coverage. Standalone unsigned release artifact added. See ANTI_TAMPER.md for setup, verification scope and Android limits. No player or schema changes. Realme testing remains pending.

@@ -34,8 +34,9 @@ class FilterVpn : VpnService() {
         fun status(c: Context): String {
             val g = Guard(c)
             if (!g.local) return "Inactive"
-            if (prepare(c) != null) return "Permission required"
-            val service = current ?: return "Degraded · reconnect VPN"
+            if (g.vpnInterrupted) return "Interrupted · restore permission and authorize reconnect"
+            if (prepare(c) != null) return "Permission required · VPN disconnected"
+            val service = current?.takeIf { it.tun != null } ?: return "Degraded · reconnect VPN"
             val cm = c.getSystemService(ConnectivityManager::class.java)
             val link = cm.getLinkProperties(cm.activeNetwork)
             if (link?.privateDnsServerName != null && link.privateDnsServerName != g.provider)
@@ -48,7 +49,14 @@ class FilterVpn : VpnService() {
         fun ensure(c: Context, verify: Boolean = false) {
             val g = Guard(c)
             val intent = Intent(c,FilterVpn::class.java)
-            if (!g.local) { c.stopService(intent); return }
+            if (!g.local) {
+                // Android also binds an established VPN. Release the interface before
+                // waiting for the binding and started service to go away.
+                current?.closeTunnel()
+                c.stopService(intent)
+                return
+            }
+            if (g.vpnInterrupted) return
             if (prepare(c) != null) { c.alert("Restore VPN permission in Protection center."); return }
             if (verify || current == null || current?.host != g.provider)
                 runCatching { c.startForegroundService(intent) }.onFailure { c.alert("Open System to reconnect filtering.") }
@@ -161,7 +169,7 @@ class FilterVpn : VpnService() {
     }
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val guard = Guard(this)
-        if (!guard.local || prepare(this) != null) { stopSelf(); return START_NOT_STICKY }
+        if (!guard.local || guard.vpnInterrupted || prepare(this) != null) { stopSelf(); return START_NOT_STICKY }
         startForeground(41,notice("DNS-only VPN · tap to check protection",true))
         host = guard.provider
         try {
@@ -172,6 +180,7 @@ class FilterVpn : VpnService() {
                     .addDnsServer(DnsWire.V6).addRoute(DnsWire.V6,128).establish())
                 tun = fd
                 current = this
+                getSystemService(NotificationManager::class.java).cancel(52)
                 cm.registerNetworkCallback(NetworkRequest.Builder().addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
                     .addCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN).build(),callback)
                 kotlin.concurrent.thread { readPackets(fd) }
@@ -198,13 +207,31 @@ class FilterVpn : VpnService() {
         }
         if (tun === fd) { alert("DNS tunnel disconnected. Open System."); stopSelf() }
     }
-    override fun onRevoke() { alert("VPN permission revoked. Restore it in System."); super.onRevoke() }
-    override fun onDestroy() {
-        if (current === this) current = null
-        path = null
+    @Synchronized private fun closeTunnel() {
         val old = tun
         tun = null
         runCatching { old?.close() }
+    }
+
+    override fun onRevoke() {
+        val guard = Guard(this)
+        if (guard.local) {
+            if (!guard.managedMode)
+                getSharedPreferences("guard",0).edit().putBoolean("vpnInterrupted",true).apply()
+            alert("Protection interrupted · VPN access revoked. Check Protection center.",52)
+        }
+        closeTunnel()
+        super.onRevoke()
+    }
+    override fun onDestroy() {
+        if (current === this) {
+            current = null
+            val guard = Guard(this)
+            if (guard.local && !guard.vpnInterrupted)
+                alert("Protection interrupted · DNS VPN stopped. Check Protection center.",52)
+        }
+        path = null
+        closeTunnel()
         runCatching { cm.unregisterNetworkCallback(callback) }
         pool.shutdownNow()
         super.onDestroy()

@@ -44,13 +44,16 @@ fun Protection(compact: Boolean = false) {
         } while (isActive)
     }
     if (compact) {
+        if (guard.adminInterrupted) Text("Protection interrupted · administrator removed")
         Text("Protection  /  ${report["Adult website filtering"] ?: "Checking…"}")
         return
     }
     Text("ABSOLUTE LOCK",color = MaterialTheme.colorScheme.primary)
-    report.filterKeys { it in setOf("Adult website filtering","Entertainment","VPN","App limits","Alerts","Trusted person","Device Owner","Strict mode","Policy integrity") }
+    report.filterKeys { it in setOf("Adult website filtering","Entertainment","VPN","App limits","Alerts","Trusted person","Device Administrator","Device Owner","Strict mode","Policy integrity") }
         .forEach { (k,v) -> Text("$k  /  $v") }
     Action({ refresh++; FilterVpn.ensure(c,true) }) { Text("Verify protection") }
+    if (!guard.owner && BuildConfig.BUILD_TYPE != "trial")
+        Section("Administrator and VPN") { SecurityPanel("legacy") }
     Section("Configure protection") { SecurityPanel("policies") }
     Section("Android policy details") {
         report.forEach { (k,v) -> Text("$k  /  $v") }
