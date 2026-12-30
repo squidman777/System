@@ -32,6 +32,7 @@ class AppWatch : AccessibilityService() {
     override fun onServiceConnected() {
         guard.finishSlice(-1)
         connected = true
+        ImageFilter(this).start(scope)
         registerReceiver(off,IntentFilter(Intent.ACTION_SCREEN_OFF))
         getSystemService(AppOpsManager::class.java).startWatchingMode(AppOpsManager.OPSTR_GET_USAGE_STATS,packageName,ops)
         scope.launch { guard.reconcile() }

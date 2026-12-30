@@ -24,6 +24,12 @@ jobs:
           if [[ ! -f "$ANDROID_HOME/platforms/android-36/android.jar" || ! -x "$ANDROID_HOME/build-tools/35.0.0/aapt2" ]]; then
             "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;35.0.0"
           fi
+      - name: Fetch image filter model
+        run: |
+          curl -fsSL -o model.zip https://github.com/GantMan/nsfw_model/releases/download/1.1.0/nsfw_mobilenet_v2_140_224.zip
+          mkdir -p app/src/main/assets
+          unzip -p model.zip '*/saved_model.tflite' > app/src/main/assets/nsfw.tflite
+          echo "6d9271fd927ef46328e8168babeaf4169abed8f5808d79383f448f90c67f36d4  app/src/main/assets/nsfw.tflite" | sha256sum -c
       - name: Debug unit tests
         id: debug
         run: ./gradlew testDebugUnitTest
