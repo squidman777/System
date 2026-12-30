@@ -102,6 +102,10 @@ class DomainActivity : ComponentActivity() {
                         Text(d, color = Color.White)
                         if (open) TextButton({ update(items - d) }) { Text("Remove") }
                     }
+                    var filter by remember { mutableStateOf(ImageFilter.on(this@DomainActivity)) }
+                    Text("Image filter: " + if (filter) "On" else "Off", color = Color.White)
+                    Button({ filter = !filter; ImageFilter.set(this@DomainActivity, filter) },
+                        enabled = !filter || open) { Text(if (filter) "Turn off (needs code)" else "Turn on") }
                     OutlinedButton({ finish() }) { Text("Close") }
                 }
             }
