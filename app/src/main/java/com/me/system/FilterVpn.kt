@@ -125,6 +125,7 @@ class FilterVpn : VpnService() {
         health = "Degraded · resolver unavailable ($reason)"
     }
     private fun resolve(q: ByteArray): ByteArray? {
+        Domains.refusal(this, q)?.let { return it }
         val net = path ?: return null
         val provider = host
         val v4 = cm.getLinkProperties(net)?.linkAddresses?.any { it.address is Inet4Address } == true

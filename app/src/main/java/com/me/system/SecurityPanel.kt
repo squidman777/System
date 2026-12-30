@@ -86,6 +86,7 @@ fun SecurityPanel(section: String) {
         ask("Reconnect filtering VPN","reconnect")
         if (g.local) ask("Disconnect filtering VPN","disconnect")
         Action({ c.startActivity(Intent(c,GateActivity::class.java)) }) { Text("Settings page gate") }
+        Action({ c.startActivity(Intent(c,DomainActivity::class.java)) }) { Text("Blocked domains") }
     } else if (section == "code") {
         if (!g.configured) ask("Create administrator code","setup") else {
             ask("Verify administrator code","check")

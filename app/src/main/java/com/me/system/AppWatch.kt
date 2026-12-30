@@ -37,6 +37,7 @@ class AppWatch : AccessibilityService() {
         scope.launch { guard.reconcile() }
     }
     override fun onAccessibilityEvent(e: AccessibilityEvent) {
+        e.packageName?.toString()?.let { Domains.check(this, it) }
         if (e.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
         val pkg = e.packageName?.toString()
         if (pkg != null) scope.launch { delay(400); Gate.check(this@AppWatch, pkg) }
