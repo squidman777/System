@@ -30,6 +30,7 @@ class ImageFilter(private val s: AccessibilityService) {
 
     private var warned = false
     private var hits = 0
+    @Volatile private var sure = false
     private fun warn(why: String) {
         if (!warned) { warned = true; s.alert("Image filter cannot run: $why", 62) }
     }
@@ -49,7 +50,7 @@ class ImageFilter(private val s: AccessibilityService) {
     fun start(scope: CoroutineScope) {
         scope.launch {
             while (isActive) {
-                delay(400)
+                delay(if (hits > 0) 350L else 400L)
                 val pkg = front() ?: continue
                 if (!on(s) || Domains.open() || pkg == s.packageName || SKIP.any { it in pkg } ||
                     !s.getSystemService(PowerManager::class.java).isInteractive) continue
@@ -59,14 +60,18 @@ class ImageFilter(private val s: AccessibilityService) {
                     continue
                 }
                 val frame = capture() ?: continue
+                sure = false
                 val bad = withContext(Dispatchers.Default) { runCatching { explicit(frame) }.onFailure { warn("model failed") }.getOrDefault(false) }
                 frame.recycle()
                 // Two checks in a row, so one odd film frame does not block.
                 hits = if (bad) hits + 1 else 0
-                if (hits >= 2 && front() == pkg) {
+                // Very confident matches act at once; others need a second check.
+                if ((sure || hits >= 2) && front() == pkg) {
                     hits = 0
+                    s.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK) // leave the page
+                    delay(120)
                     s.performGlobalAction(AccessibilityService.GLOBAL_ACTION_HOME)
-                    delay(300)
+                    delay(120)
                     s.startActivity(Intent(s, DomainActivity::class.java)
                         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP))
                 }
@@ -112,6 +117,7 @@ class ImageFilter(private val s: AccessibilityService) {
         val out = Array(1) { FloatArray(5) }
         model.run(input, out)
         val hard = out[0][1] + out[0][3]
+        if (hard >= 0.9f) sure = true
         return hard >= limit // porn and hentai only; "sexy" alone never blocks
     }
 }
