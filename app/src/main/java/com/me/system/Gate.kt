@@ -45,6 +45,7 @@ object Gate {
     private fun texts(n: AccessibilityNodeInfo?, out: MutableList<String>, depth: Int) {
         if (n == null || depth > 30 || out.size > 300) return
         n.text?.let { out.add(it.toString()) }
+        n.contentDescription?.let { out.add(it.toString()) }
         for (i in 0 until n.childCount) texts(n.getChild(i), out, depth + 1)
     }
 
@@ -60,8 +61,9 @@ object Gate {
         return when {
             has("deactivation step before uninstall") -> "administrator"
             has("Checks the foreground app for chosen limits") -> "accessibility"
-            named && pkg == "com.android.vpndialogs" -> "VPN"
+            pkg == "com.android.vpndialogs" && has(label) -> "VPN"
             named && has("VPN") && (has("always-on") || has("forget") || has("disconnect")) -> "VPN"
+            named && has("VPN") && !has("Wi-Fi") && !has("Bluetooth") -> "VPN"
             else -> null
         }
     }

@@ -52,14 +52,25 @@ object Domains {
         }
     }
 
+    private val ADULT = Regex("porn|xvideos|xnxx|xhamster|redtube|brazzers|hentai|rule34|chaturbate|stripchat|" +
+        "spankbang|eporner|\\bxxx\\b|\\bnudes?\\b|\\bsex[ +_-]?(video|tube|pic|gif)", RegexOption.IGNORE_CASE)
+
     /** Chrome only: read the address bar when it is not being typed in. */
     fun check(s: AccessibilityService, pkg: String) {
-        if (pkg != "com.android.chrome") return
-        val bar = s.rootInActiveWindow?.findAccessibilityNodeInfosByViewId("$pkg:id/url_bar")?.firstOrNull() ?: return
+        val id = when (pkg) {
+            "com.android.chrome", "com.brave.browser", "com.microsoft.emmx" -> "url_bar"
+            "org.mozilla.firefox" -> "mozac_browser_toolbar_url_view"
+            "com.sec.android.app.sbrowser" -> "location_bar_edit_text"
+            "com.opera.browser" -> "url_field"
+            else -> return
+        }
+        val bar = s.rootInActiveWindow?.findAccessibilityNodeInfosByViewId("$pkg:id/$id")?.firstOrNull() ?: return
         if (bar.isFocused) return
-        val host = clean(bar.text?.toString() ?: return) ?: return
+        val text = bar.text?.toString() ?: return
+        val host = clean(text)
+        val adult = !open() && ADULT.containsMatchIn(text)
         val now = SystemClock.elapsedRealtime()
-        if (now - last < 1500 || !blocked(s, host)) return
+        if (now - last < 1500 || !(adult || (host != null && blocked(s, host)))) return
         last = now
         s.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK)
         s.startActivity(Intent(s, DomainActivity::class.java)

@@ -117,7 +117,7 @@ class FilterVpn : VpnService() {
                 require(size in 12..4040)
                 data.copyOf(size)
             }
-        } finally { connection.disconnect() }
+        } catch (e: Exception) { connection.disconnect(); throw e }
     }
 
     private fun failed(reason: String = "network") {
