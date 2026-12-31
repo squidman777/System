@@ -37,6 +37,13 @@
         <package android:name="com.opera.browser"/>
         <package android:name="com.android.chrome"/>
     </queries>
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.VIEW"/>
+            <category android:name="android.intent.category.BROWSABLE"/>
+            <data android:scheme="http"/>
+        </intent>
+    </queries>
     <application
         android:allowBackup="false"
         android:fullBackupContent="@xml/backup_rules"

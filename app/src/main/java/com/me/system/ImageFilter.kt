@@ -33,15 +33,30 @@ class ImageFilter(private val s: AccessibilityService) {
         if (!warned) { warned = true; s.alert("Image filter cannot run: $why", 62) }
     }
 
+    /** Browsers whose address bar cannot be checked are closed. */
+    private val supported = setOf("com.android.chrome", "com.brave.browser", "com.microsoft.emmx",
+        "org.mozilla.firefox", "com.sec.android.app.sbrowser", "com.opera.browser")
+    private fun unsupportedBrowser(pkg: String): Boolean {
+        if (pkg in supported) return false
+        val web = Intent(Intent.ACTION_VIEW, android.net.Uri.parse("http://example.com"))
+            .addCategory(Intent.CATEGORY_BROWSABLE).setPackage(pkg)
+        return s.packageManager.queryIntentActivities(web, android.content.pm.PackageManager.MATCH_ALL).isNotEmpty()
+    }
+
     private fun front(): String? = s.rootInActiveWindow?.packageName?.toString()
 
     fun start(scope: CoroutineScope) {
         scope.launch {
             while (isActive) {
-                delay(1000)
+                delay(400)
                 val pkg = front() ?: continue
                 if (!on(s) || Domains.open() || pkg == s.packageName || SKIP.any { it in pkg } ||
                     !s.getSystemService(PowerManager::class.java).isInteractive) continue
+                if (unsupportedBrowser(pkg)) {
+                    s.performGlobalAction(AccessibilityService.GLOBAL_ACTION_HOME)
+                    s.alert("This browser is blocked. Use Chrome.", 63)
+                    continue
+                }
                 val frame = capture() ?: continue
                 val bad = withContext(Dispatchers.Default) { runCatching { explicit(frame) }.onFailure { warn("model failed") }.getOrDefault(false) }
                 frame.recycle()
@@ -74,12 +89,20 @@ class ImageFilter(private val s: AccessibilityService) {
     private fun explicit(frame: Bitmap): Boolean {
         val side = minOf(frame.width, frame.height)
         return listOf(0, (frame.height - side) / 2, frame.height - side).distinct()
-            .any { score(Bitmap.createBitmap(frame, 0, it, side, side)) }
+            .any { score(Bitmap.createBitmap(frame, 0, it, side, side)) } || tiles(frame)
+    }
+
+    /** Quarters catch thumbnails; stricter, to limit false alarms. */
+    private fun tiles(frame: Bitmap): Boolean {
+        val w = frame.width / 2
+        val h = frame.height / 2
+        return (0..3).any { score(Bitmap.createBitmap(frame, it % 2 * w, it / 2 * h, w, h), 0.75f) }
     }
 
     /** Model classes: drawings, hentai, neutral, porn, sexy. */
-    private fun score(image: Bitmap): Boolean {
-        val small = Bitmap.createScaledBitmap(image, 224, 224, true)
+    private fun score(image: Bitmap, limit: Float = 0.55f): Boolean {
+        val half = Bitmap.createScaledBitmap(image, 448, 448, true)
+        val small = Bitmap.createScaledBitmap(half, 224, 224, true)
         val pixels = IntArray(224 * 224)
         small.getPixels(pixels, 0, 224, 0, 0, 224, 224)
         val input = ByteBuffer.allocateDirect(224 * 224 * 3 * 4).order(ByteOrder.nativeOrder())
@@ -92,6 +115,6 @@ class ImageFilter(private val s: AccessibilityService) {
         val out = Array(1) { FloatArray(5) }
         model.run(input, out)
         val hard = out[0][1] + out[0][3]
-        return hard >= 0.6f || (hard >= 0.35f && hard + out[0][4] >= 0.85f)
+        return hard >= limit || (hard >= 0.35f && hard + out[0][4] >= 0.85f)
     }
 }

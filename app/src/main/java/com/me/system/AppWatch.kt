@@ -55,13 +55,14 @@ class AppWatch : AccessibilityService() {
             // Some settings pages fill in late: look again once they stop changing.
             val page = e.packageName?.toString()
             if (page != null && Gate.watched(page)) {
-                look?.cancel()
-                look = scope.launch { delay(400); Gate.check(this@AppWatch, page) }
+                if (look?.isActive != true) look = scope.launch { delay(150); Gate.check(this@AppWatch, page) }
             }
             return
         }
         val pkg = e.packageName?.toString()
-        if (pkg != null) scope.launch { delay(400); Gate.check(this@AppWatch, pkg) }
+        if (pkg != null) scope.launch {
+            for (wait in longArrayOf(0, 120, 300)) { delay(wait); Gate.check(this@AppWatch, pkg) }
+        }
         transition(pkg?.takeIf { it in guard.selected })
     }
     private fun settle() {
