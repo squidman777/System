@@ -75,6 +75,7 @@ object Gate {
         last = now
         if (mode == TEST) s.alert("Gate test: System $page page detected.", 61)
         else if (!passed(s)) {
+            s.performGlobalAction(AccessibilityService.GLOBAL_ACTION_HOME)
             s.startActivity(Intent(s, GateActivity::class.java)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP))
             // If Android does not show the code screen, leave the page as before.
