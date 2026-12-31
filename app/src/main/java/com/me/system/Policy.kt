@@ -57,6 +57,13 @@ class Guard(private val c: Context) {
     init { MyPlan.load(c.getSharedPreferences("appearance", Context.MODE_PRIVATE)) }
     val adminActive get() = device.isAdminActive(admin)
     val adminInterrupted get() = !adminActive && p.getBoolean("adminExpected",false)
+    /** Turning filtering on only tightens protection, so it needs no code. */
+    fun turnVpnOn(): Boolean {
+        if (managedMode || owner || android.net.VpnService.prepare(c) != null) return false
+        p.edit().putBoolean("local", true).remove("vpnInterrupted").apply()
+        FilterVpn.ensure(c, true)
+        return true
+    }
     val vpnInterrupted get() = local && !managedMode && p.getBoolean("vpnInterrupted",false)
     val owner get() = device.isDeviceOwnerApp(c.packageName) && device.isAdminActive(admin)
     private val debug get() = c.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0

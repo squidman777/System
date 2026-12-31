@@ -23,6 +23,7 @@ class AppWatch : AccessibilityService() {
     private var foreground: String? = null
     private var tick: Job? = null
     private var since = 0L
+    private var look: Job? = null
     private val off = object : BroadcastReceiver() {
         override fun onReceive(c: Context, i: Intent) = transition(null)
     }
@@ -33,13 +34,32 @@ class AppWatch : AccessibilityService() {
         guard.finishSlice(-1)
         connected = true
         ImageFilter(this).start(scope)
+        // Fallback for any route: VPN switched off without the code is switched back on.
+        scope.launch {
+            while (isActive) {
+                delay(3000)
+                runCatching {
+                    val g = Guard(this@AppWatch)
+                    if (g.vpnInterrupted && Gate.mode(this@AppWatch) == Gate.BLOCK &&
+                        !Gate.passed(this@AppWatch)) g.turnVpnOn()
+                }
+            }
+        }
         registerReceiver(off,IntentFilter(Intent.ACTION_SCREEN_OFF))
         getSystemService(AppOpsManager::class.java).startWatchingMode(AppOpsManager.OPSTR_GET_USAGE_STATS,packageName,ops)
         scope.launch { guard.reconcile() }
     }
     override fun onAccessibilityEvent(e: AccessibilityEvent) {
         e.packageName?.toString()?.let { Domains.check(this, it) }
-        if (e.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
+        if (e.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
+            // Some settings pages fill in late: look again once they stop changing.
+            val page = e.packageName?.toString()
+            if (page != null && Gate.watched(page)) {
+                look?.cancel()
+                look = scope.launch { delay(400); Gate.check(this@AppWatch, page) }
+            }
+            return
+        }
         val pkg = e.packageName?.toString()
         if (pkg != null) scope.launch { delay(400); Gate.check(this@AppWatch, pkg) }
         transition(pkg?.takeIf { it in guard.selected })

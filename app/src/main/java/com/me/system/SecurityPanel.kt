@@ -83,7 +83,7 @@ fun SecurityPanel(section: String) {
             val intent = VpnService.prepare(c)
             if (intent == null) result = "Permission granted. Authorize reconnect." else permission.launch(intent)
         }) { Text("Restore VPN permission") }
-        ask("Reconnect filtering VPN","reconnect")
+        Action({ result = if (g.turnVpnOn()) "VPN turning on." else "Restore VPN permission first. Managed mode uses its own setup." }) { Text("Turn VPN on (no code)") }
         if (g.local) ask("Disconnect filtering VPN","disconnect")
         Action({ c.startActivity(Intent(c,GateActivity::class.java)) }) { Text("Settings page gate") }
         Action({ c.startActivity(Intent(c,DomainActivity::class.java)) }) { Text("Blocked domains") }

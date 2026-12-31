@@ -15,9 +15,9 @@ import org.tensorflow.lite.Interpreter
 /** On-device screen check. Frames stay in memory and are discarded at once. */
 class ImageFilter(private val s: AccessibilityService) {
     companion object {
-        private val APPS = setOf("com.reddit.frontpage", "org.telegram.messenger", "org.telegram.messenger.web",
-            "org.thunderdog.challegram", "com.instagram.android", "com.twitter.android", "com.whatsapp",
-            "com.snapchat.android", "com.facebook.katana", "com.discord", "com.android.chrome")
+        /** Never checked: System itself, calls and Android's own screens. */
+        private val SKIP = listOf("com.android.systemui", "com.android.settings", "com.android.vpndialogs",
+            "dialer", "incallui", "telecom", "emergency", "permissioncontroller")
         private fun p(c: Context) = c.getSharedPreferences("imagefilter", Context.MODE_PRIVATE)
         fun on(c: Context) = p(c).getBoolean("on", false)
         fun set(c: Context, value: Boolean) = p(c).edit().putBoolean("on", value).apply()
@@ -28,6 +28,11 @@ class ImageFilter(private val s: AccessibilityService) {
         Interpreter(ByteBuffer.allocateDirect(bytes.size).order(ByteOrder.nativeOrder()).apply { put(bytes); rewind() })
     }
 
+    private var warned = false
+    private fun warn(why: String) {
+        if (!warned) { warned = true; s.alert("Image filter cannot run: $why", 62) }
+    }
+
     private fun front(): String? = s.rootInActiveWindow?.packageName?.toString()
 
     fun start(scope: CoroutineScope) {
@@ -35,10 +40,10 @@ class ImageFilter(private val s: AccessibilityService) {
             while (isActive) {
                 delay(1000)
                 val pkg = front() ?: continue
-                if (!on(s) || Domains.open() || pkg !in APPS ||
+                if (!on(s) || Domains.open() || pkg == s.packageName || SKIP.any { it in pkg } ||
                     !s.getSystemService(PowerManager::class.java).isInteractive) continue
                 val frame = capture() ?: continue
-                val bad = withContext(Dispatchers.Default) { runCatching { explicit(frame) }.getOrDefault(false) }
+                val bad = withContext(Dispatchers.Default) { runCatching { explicit(frame) }.onFailure { warn("model failed") }.getOrDefault(false) }
                 frame.recycle()
                 if (bad && front() == pkg) {
                     s.performGlobalAction(AccessibilityService.GLOBAL_ACTION_HOME)
@@ -51,7 +56,7 @@ class ImageFilter(private val s: AccessibilityService) {
     }
 
     private suspend fun capture(): Bitmap? = suspendCancellableCoroutine { done ->
-        s.takeScreenshot(Display.DEFAULT_DISPLAY, s.mainExecutor, object : TakeScreenshotCallback {
+        runCatching { s.takeScreenshot(Display.DEFAULT_DISPLAY, s.mainExecutor, object : TakeScreenshotCallback {
             override fun onSuccess(result: ScreenshotResult) {
                 val buffer = result.hardwareBuffer
                 val copy = Bitmap.wrapHardwareBuffer(buffer, result.colorSpace)?.copy(Bitmap.Config.ARGB_8888, false)
@@ -59,18 +64,21 @@ class ImageFilter(private val s: AccessibilityService) {
                 done.resumeWith(Result.success(copy))
             }
             override fun onFailure(errorCode: Int) = done.resumeWith(Result.success(null))
-        })
+        }) }.onFailure {
+            warn("turn the Accessibility service off and on")
+            done.resumeWith(Result.success(null))
+        }
     }
 
-    /** Checks the whole screen and the middle square, where posts usually sit. */
+    /** Checks overlapping squares down the screen, so small or off-centre pictures count. */
     private fun explicit(frame: Bitmap): Boolean {
-        val top = (frame.height - frame.width).coerceAtLeast(0) / 2
-        val middle = Bitmap.createBitmap(frame, 0, top, frame.width, minOf(frame.width, frame.height))
-        return score(middle) >= 0.7f || score(frame) >= 0.7f
+        val side = minOf(frame.width, frame.height)
+        return listOf(0, (frame.height - side) / 2, frame.height - side).distinct()
+            .any { score(Bitmap.createBitmap(frame, 0, it, side, side)) }
     }
 
     /** Model classes: drawings, hentai, neutral, porn, sexy. */
-    private fun score(image: Bitmap): Float {
+    private fun score(image: Bitmap): Boolean {
         val small = Bitmap.createScaledBitmap(image, 224, 224, true)
         val pixels = IntArray(224 * 224)
         small.getPixels(pixels, 0, 224, 0, 0, 224, 224)
@@ -83,6 +91,7 @@ class ImageFilter(private val s: AccessibilityService) {
         input.rewind()
         val out = Array(1) { FloatArray(5) }
         model.run(input, out)
-        return out[0][1] + out[0][3]
+        val hard = out[0][1] + out[0][3]
+        return hard >= 0.6f || (hard >= 0.35f && hard + out[0][4] >= 0.85f)
     }
 }
