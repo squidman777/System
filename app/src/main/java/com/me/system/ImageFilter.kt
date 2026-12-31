@@ -29,6 +29,7 @@ class ImageFilter(private val s: AccessibilityService) {
     }
 
     private var warned = false
+    private var hits = 0
     private fun warn(why: String) {
         if (!warned) { warned = true; s.alert("Image filter cannot run: $why", 62) }
     }
@@ -60,7 +61,10 @@ class ImageFilter(private val s: AccessibilityService) {
                 val frame = capture() ?: continue
                 val bad = withContext(Dispatchers.Default) { runCatching { explicit(frame) }.onFailure { warn("model failed") }.getOrDefault(false) }
                 frame.recycle()
-                if (bad && front() == pkg) {
+                // Two checks in a row, so one odd film frame does not block.
+                hits = if (bad) hits + 1 else 0
+                if (hits >= 2 && front() == pkg) {
+                    hits = 0
                     s.performGlobalAction(AccessibilityService.GLOBAL_ACTION_HOME)
                     delay(300)
                     s.startActivity(Intent(s, DomainActivity::class.java)
@@ -89,18 +93,11 @@ class ImageFilter(private val s: AccessibilityService) {
     private fun explicit(frame: Bitmap): Boolean {
         val side = minOf(frame.width, frame.height)
         return listOf(0, (frame.height - side) / 2, frame.height - side).distinct()
-            .any { score(Bitmap.createBitmap(frame, 0, it, side, side)) } || tiles(frame)
-    }
-
-    /** Quarters catch thumbnails; stricter, to limit false alarms. */
-    private fun tiles(frame: Bitmap): Boolean {
-        val w = frame.width / 2
-        val h = frame.height / 2
-        return (0..3).any { score(Bitmap.createBitmap(frame, it % 2 * w, it / 2 * h, w, h), 0.75f) }
+            .any { score(Bitmap.createBitmap(frame, 0, it, side, side)) }
     }
 
     /** Model classes: drawings, hentai, neutral, porn, sexy. */
-    private fun score(image: Bitmap, limit: Float = 0.55f): Boolean {
+    private fun score(image: Bitmap, limit: Float = 0.75f): Boolean {
         val half = Bitmap.createScaledBitmap(image, 448, 448, true)
         val small = Bitmap.createScaledBitmap(half, 224, 224, true)
         val pixels = IntArray(224 * 224)
@@ -115,6 +112,6 @@ class ImageFilter(private val s: AccessibilityService) {
         val out = Array(1) { FloatArray(5) }
         model.run(input, out)
         val hard = out[0][1] + out[0][3]
-        return hard >= limit || (hard >= 0.35f && hard + out[0][4] >= 0.85f)
+        return hard >= limit // porn and hentai only; "sexy" alone never blocks
     }
 }
