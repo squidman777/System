@@ -80,6 +80,7 @@
             <intent-filter><action android:name="android.accessibilityservice.AccessibilityService"/></intent-filter>
             <meta-data android:name="android.accessibilityservice" android:resource="@xml/watch"/>
         </service>
+        <activity android:name=".PauseActivity" android:taskAffinity="" android:exported="false" android:excludeFromRecents="true"/>
         <activity android:name=".DomainActivity" android:exported="false" android:excludeFromRecents="true"/>
         <activity android:name=".GateActivity" android:exported="false" android:excludeFromRecents="true"/>
         <activity android:name=".MainActivity" android:exported="true">
