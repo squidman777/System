@@ -50,16 +50,18 @@ class ImageFilter(private val s: AccessibilityService) {
     fun start(scope: CoroutineScope) {
         scope.launch {
             while (isActive) {
+                try {
+                    run round@{
                 delay(if (hits > 0) 350L else 400L)
-                val pkg = front() ?: continue
+                val pkg = front() ?: return@round
                 if (!on(s) || Domains.open() || pkg == s.packageName || SKIP.any { it in pkg } ||
-                    !s.getSystemService(PowerManager::class.java).isInteractive) continue
+                    !s.getSystemService(PowerManager::class.java).isInteractive) return@round
                 if (unsupportedBrowser(pkg)) {
                     s.performGlobalAction(AccessibilityService.GLOBAL_ACTION_HOME)
                     s.alert("This browser is blocked. Use Chrome.", 63)
-                    continue
+                    return@round
                 }
-                val frame = capture() ?: continue
+                val frame = withTimeoutOrNull(3000) { capture() } ?: return@round
                 sure = false
                 val bad = withContext(Dispatchers.Default) { runCatching { explicit(frame) }.onFailure { warn("model failed") }.getOrDefault(false) }
                 frame.recycle()
@@ -74,6 +76,14 @@ class ImageFilter(private val s: AccessibilityService) {
                     delay(120)
                     s.startActivity(Intent(s, DomainActivity::class.java)
                         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP))
+                }
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Throwable) {
+                    hits = 0
+                    warn("it hit an error and is retrying")
+                    delay(2000)
                 }
             }
         }
@@ -98,7 +108,10 @@ class ImageFilter(private val s: AccessibilityService) {
     private fun explicit(frame: Bitmap): Boolean {
         val side = minOf(frame.width, frame.height)
         return listOf(0, (frame.height - side) / 2, frame.height - side).distinct()
-            .any { score(Bitmap.createBitmap(frame, 0, it, side, side)) }
+            .any { top ->
+                val crop = Bitmap.createBitmap(frame, 0, top, side, side)
+                try { score(crop) } finally { if (crop !== frame) crop.recycle() }
+            }
     }
 
     /** Model classes: drawings, hentai, neutral, porn, sexy. */
@@ -107,6 +120,8 @@ class ImageFilter(private val s: AccessibilityService) {
         val small = Bitmap.createScaledBitmap(half, 224, 224, true)
         val pixels = IntArray(224 * 224)
         small.getPixels(pixels, 0, 224, 0, 0, 224, 224)
+        if (small !== half) small.recycle()
+        if (half !== image) half.recycle()
         val input = ByteBuffer.allocateDirect(224 * 224 * 3 * 4).order(ByteOrder.nativeOrder())
         for (c in pixels) {
             input.putFloat((c shr 16 and 255) / 255f)
