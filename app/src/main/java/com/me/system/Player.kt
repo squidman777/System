@@ -41,6 +41,8 @@ data class Day(
     val ready get() = (work.isEmpty() || fullVolume()) && done(0) && reps >= target && clean && effort in 1..7 && reserve >= 2 && rested
 
     fun workout(): String = when {
+        date >= Hunter.FROM && strength && mode == 0 -> "Two rounds, resting 90–120 s:\n" +
+            moves().joinToString("\n") { "${it.name}: ${it.goal} ${it.unit}" } + "\nStop for pain or form loss."
         mode >= 2 -> "No exercise. Rest and follow medical guidance. Seek care for concerning symptoms."
         mode == 1 || (number - 1) % 7 >= 5 -> "Recovery day. Rest, or gently move comfortable joints for 5 minutes."
         !strength -> "Walk at a conversational pace for 15 minutes. Finish with gentle mobility."

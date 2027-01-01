@@ -34,6 +34,7 @@ class AppWatch : AccessibilityService() {
         guard.finishSlice(-1)
         connected = true
         ImageFilter(this).start(scope)
+        scope.launch { while (isActive) { runCatching { Hunter.refresh(this@AppWatch) }; delay(15000) } }
         // Fallback for any route: VPN switched off without the code is switched back on.
         scope.launch {
             while (isActive) {
@@ -61,6 +62,7 @@ class AppWatch : AccessibilityService() {
         }
         val pkg = e.packageName?.toString()
         if (pkg != null) scope.launch {
+            Pause.check(this@AppWatch, pkg)
             for (wait in longArrayOf(0, 120, 300)) { delay(wait); Gate.check(this@AppWatch, pkg) }
         }
         transition(pkg?.takeIf { it in guard.selected })
