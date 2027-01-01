@@ -62,6 +62,8 @@ object Gate {
             has("deactivation step before uninstall") -> "administrator"
             has("Checks the foreground app for chosen limits") -> "accessibility"
             pkg == "com.android.vpndialogs" && has(label) -> "VPN"
+            named && listOf("Downloaded apps", "Downloaded services", "Installed services").any { has(it) } -> "accessibility list"
+            has("Private DNS") -> "private DNS"
             named && has("VPN") && (has("always-on") || has("forget") || has("disconnect")) -> "VPN"
             named && has("VPN") && !has("Wi-Fi") && !has("Bluetooth") -> "VPN"
             else -> null

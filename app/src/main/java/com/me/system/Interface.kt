@@ -66,13 +66,15 @@ fun SystemApp(prefs: SharedPreferences, storage: String, opened: String?) {
         LocalAccent provides if (bright) Color(0xFFC9EDFF) else Ice,
         LocalMotion provides !reduced
     ) {
-        MaterialTheme(colorScheme = darkColorScheme(primary = LocalAccent.current, surface = Color.Black)) {
-            Surface(Modifier.fillMaxSize(), color = Color.Black, contentColor = Color(0xFFE9F3FF)) {
-                Column(Modifier.safeDrawingPadding().imePadding(), horizontalAlignment = Alignment.CenterHorizontally) {
+        MaterialTheme(colorScheme = darkColorScheme(primary = LocalAccent.current, surface = Color(0xFF0B0F18))) {
+            val chime = rememberChime()
+            Surface(Modifier.fillMaxSize(), color = Color(0xFF04060C), contentColor = Color(0xFFE9F3FF)) {
+                Column(Modifier.aurora(!reduced).safeDrawingPadding().imePadding(), horizontalAlignment = Alignment.CenterHorizontally) {
                     val body = @Composable { target: Destination ->
                         Column(
-                            Modifier.widthIn(max = 600.dp).fillMaxWidth().verticalScroll(rememberScrollState())
-                                .padding(horizontal = 22.dp, vertical = 24.dp),
+                            Modifier.widthIn(max = 600.dp).fillMaxWidth().padding(10.dp).glass()
+                                .verticalScroll(rememberScrollState())
+                                .padding(horizontal = 18.dp, vertical = 24.dp),
                             verticalArrangement = Arrangement.spacedBy(20.dp)
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -85,7 +87,7 @@ fun SystemApp(prefs: SharedPreferences, storage: String, opened: String?) {
                             Text(target.title, Modifier.semantics { heading() }, fontSize = 34.sp,
                                 fontWeight = FontWeight.Light, letterSpacing = (-1).sp)
                             when (target) {
-                                Destination.Status -> Status(name, rows)
+                                Destination.Status -> { Status(name, rows); HunterCard(rows) }
                                 Destination.Quests -> Quests(day, journal, rows, prefs)
                                 Destination.History -> History(rows)
                                 Destination.Settings -> SettingsScreen(prefs, day, journal, storage, opened,
@@ -96,15 +98,19 @@ fun SystemApp(prefs: SharedPreferences, storage: String, opened: String?) {
                         }
                     }
                     Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
-                        Crossfade(page, animationSpec = tween(if (reduced) 0 else 180), label = "Destination") { body(it) }
+                        AnimatedContent(page, label = "Destination", transitionSpec = {
+                            val time = if (reduced) 0 else 320
+                            (fadeIn(tween(time)) + scaleIn(tween(time), initialScale = 0.94f) +
+                                slideInVertically(tween(time)) { it / 14 }) togetherWith fadeOut(tween(time / 2))
+                        }) { body(it) }
                     }
                     HorizontalDivider(color = Line)
-                    Row(Modifier.widthIn(max = 600.dp).fillMaxWidth().selectableGroup()) {
+                    Row(Modifier.widthIn(max = 600.dp).fillMaxWidth().padding(10.dp).glass().selectableGroup()) {
                         Destination.entries.forEach { item ->
                             val active = page == item
                             val tint = if (active) LocalAccent.current else Muted
                             Column(
-                                Modifier.weight(1f).selectable(active, role = Role.Tab) { page = item }
+                                Modifier.weight(1f).selectable(active, role = Role.Tab) { if (!active) chime(); page = item }
                                     .padding(vertical = 12.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally,
                                 verticalArrangement = Arrangement.spacedBy(5.dp)

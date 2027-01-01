@@ -4,7 +4,8 @@ data class Move(val name: String, val goal: Int, val unit: String, val cue: Stri
 
 fun Day.moves(): List<Move> = when {
     mode > 0 || (number - 1) % 7 >= 5 -> emptyList()
-    MyPlan.moves(date).isNotEmpty() -> MyPlan.moves(date)
+    date >= Hunter.FROM && strength -> calisthenics()
+    date < 20820L && MyPlan.moves(date).isNotEmpty() -> MyPlan.moves(date) // from 2 Jan 2027 the app assigns workouts
     !strength -> listOf(
         Move("Easy walk", 15, "min", "Walk at a pace that lets you talk.", 1),
         Move("Gentle mobility", 2, "min", "Roll shoulders and circle ankles slowly within comfort.", 1))
@@ -26,6 +27,17 @@ fun Day.moves(): List<Move> = when {
         Move("Plank", 10, "sec", "Elbows below shoulders. Brace gently and breathe. Use knees if needed."),
         Move("Dead bugs", 4, "per side", "Lie on your back. Lower opposite arm and leg slowly, keeping back steady."),
         Move("Prone W raises", 6, "reps", "Lie face down. Draw elbows into a W, gently lift hands and keep neck neutral."))
+}
+
+/** No-equipment strength work for all major muscles, three days a week. */
+private fun Day.calisthenics(): List<Move> {
+    val step = stage.coerceAtLeast(0)
+    return listOf(
+        Move("Skipping rope", 50 + step * 2, "skips", "Small, light jumps. This is your warm-up.", 3),
+        Move("${pushes[step / 6].replaceFirstChar { it.uppercase() }} push-ups", target, "reps", "Straight body, lower slowly, keep 2 reps in reserve."),
+        Move("Pull-ups", 1 + step / 4, "reps", "Only on a solid pull-up bar, never a door top or roof. Start with slow lowering from a step. No bar today? Log 0."),
+        Move("Squats", 8 + step / 2, "reps", "Feet flat, knees over toes, comfortable depth."),
+        Move("Plank", 10 + step, "sec", "Elbows under shoulders, body straight, keep breathing."))
 }
 
 fun Day.sequence() = moves().flatMap { m -> List(m.rounds) { m } }
